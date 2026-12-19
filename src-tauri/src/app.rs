@@ -236,13 +236,27 @@ impl App {
 
     /// Scan the models directory and verify which GGUF files are present.
     /// Scan the models directory and verify/repair model paths.
-    /// When the model directory changes, update database records to point
-    /// to files at the new location.
+    /// Scans for .gguf files, extracts model IDs from filenames, and
+    /// updates database records to point to files at the current location.
     fn verify_models(&self) -> Result<()> {
         let dir = self.model_directory()?;
         if !dir.is_dir() {
             return Ok(());
         }
+        
+        // Scan directory for .gguf files and build a map of model_id -> path
+        let mut found: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().is_some_and(|ext| ext == "gguf") {
+                    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                        found.insert(stem.to_string(), path);
+                    }
+                }
+            }
+        }
+        
         let installed = self.db.installed()?;
         for model in &installed {
             // Check if file exists at stored path
@@ -253,21 +267,18 @@ impl App {
                 continue; // Already correct
             }
             
-            // Try to find the file in the current model directory
-            let file_name = model.path.file_name();
-            if let Some(name) = file_name {
-                let candidate = dir.join(name);
-                if let Ok(metadata) = std::fs::symlink_metadata(&candidate) {
+            // Try to find by model ID in the scanned directory
+            if let Some(candidate) = found.get(&model.id) {
+                if let Ok(metadata) = std::fs::symlink_metadata(candidate) {
                     if metadata.is_file() && metadata.len() == model.bytes {
                         self.log(format!(
-                            "Model {} path updated: {} -> {}",
+                            "Model {} path repaired: {} -> {}",
                             model.id,
                             model.path.display(),
                             candidate.display()
                         ));
-                        // Update the database record with the new path
                         let mut updated = model.clone();
-                        updated.path = candidate;
+                        updated.path = candidate.clone();
                         updated.available_on_disk = true;
                         self.db.register(&updated)?;
                         continue;
@@ -275,14 +286,12 @@ impl App {
                 }
             }
             
-            // File not found at either location
-            if stored_present != model.available_on_disk {
-                self.log(format!(
-                    "Model {} not found on disk: {}",
-                    model.id,
-                    model.path.display()
-                ));
-            }
+            self.log(format!(
+                "Model {} file not found: {} (searched in {})",
+                model.id,
+                model.path.display(),
+                dir.display()
+            ));
         }
         Ok(())
     }
@@ -290,7 +299,9 @@ impl App {
     pub fn snapshot(&self) -> Result<Snapshot> {
         let settings = self.db.settings()?;
         self.poll_server();
-        let _ = self.verify_models();
+        if let Err(e) = self.verify_models() {
+            self.log(format!("Model verification failed: {e}"));
+        }
         let (active_context, squadron_slots) = self
             .server
             .lock()
