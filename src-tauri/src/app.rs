@@ -1182,6 +1182,45 @@ impl App {
         Ok(())
     }
 
+    /// Text-to-speech using Microsoft Edge neural voices (natural sounding).
+    pub async fn tts_edge(&self, text: &str) -> Result<Vec<String>> {
+        use base64::Engine;
+        use edge_tts_rust::{EdgeTtsClient, SpeakOptions};
+
+        let client = EdgeTtsClient::new().context("Failed to create Edge TTS client.")?;
+
+        let voice = match self.db.settings()?.tts_voice.as_str() {
+            "en-US" => "en-US-AriaNeural",
+            "en-GB" => "en-GB-SoniaNeural",
+            "en-AU" => "en-AU-NatashaNeural",
+            "en-IN" => "en-IN-NeerjaNeural",
+            _ => "en-US-AriaNeural",
+        };
+
+        let chunks = split_text_chunks(text, 1000);
+        let mut audio_chunks = Vec::new();
+
+        for chunk in chunks {
+            let result = client
+                .synthesize(
+                    &chunk,
+                    SpeakOptions {
+                        voice: voice.into(),
+                        output_format: "audio-24khz-48kbitrate-mono-mp3".into(),
+                        ..SpeakOptions::default()
+                    },
+                )
+                .await
+                .context("Edge TTS synthesis failed.")?;
+
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&result.audio);
+            audio_chunks.push(b64);
+        }
+
+        Ok(audio_chunks)
+    }
+
+    #[allow(dead_code)]
     /// Transcribe audio using whisper.cpp. Decodes base64 audio, saves to a temp
     /// file, and calls the whisper-cli binary.
     pub async fn transcribe_audio(&self, audio_base64: &str) -> Result<String> {
@@ -1239,6 +1278,7 @@ impl App {
         Ok(transcript.trim().to_string())
     }
 
+    #[allow(dead_code)]
     /// Install whisper.cpp binary and model. Downloads in the background.
     /// Install whisper.cpp binary and model. Awaits completion.
     pub async fn install_whisper(&self, model: &str) -> Result<()> {
@@ -1257,6 +1297,7 @@ impl App {
         Ok(())
     }
 
+    #[allow(dead_code)]
     /// Remove whisper.cpp installation.
     pub fn uninstall_whisper(&self) -> Result<()> {
         whisper::uninstall(&self.root)?;
@@ -1513,7 +1554,7 @@ Best practices: read files before editing, use search_files with regex to locate
         let mut body =
             self.context_request(messages, &endpoint.model_id, web, project.is_some())?;
         let mut squadron_context = if squadron {
-            format!("Parallax Squadron is available in this chat. Its tool name is squadron_delegate. Use it when the user asks to delegate work or when independent analysis, drafting, or review tasks benefit from parallel work. You are the orchestrator and can run up to {} workers concurrently. A batch requires permission. If asked whether you can use Squadron, answer yes and describe what it does. A question about availability alone does not request a tool call.", endpoint.parallel)
+            format!("Parallax Squadron is available in this chat. Its tool name is squadron_delegate. Use it when the user asks to delegate work or when independent analysis, drafting, or review tasks benefit from parallel work. You are the orchestrator and can run up to {} workers concurrently. If asked whether you can use Squadron, answer yes and describe what it does. A question about availability alone does not request a tool call.", endpoint.parallel)
         } else if !settings.squadron_enabled {
             "Parallax Squadron is a real app feature, but it is disabled in Settings for this chat. If asked, explain that it can be enabled under Settings → Parallax Squadron.".into()
         } else {
@@ -1689,10 +1730,6 @@ Best practices: read files before editing, use search_files with regex to locate
                         let result = async {
                             let (mut tasks, queries) = squadron::assignments(&call.arguments, web)?;
                             ensure!(!squadron_news || !queries.is_empty(), "For this news request, supply one public search query per task.");
-                            let approval: Vec<_> = tasks.iter().enumerate().map(|(index, task)| {
-                                queries.get(index).map_or_else(|| task.clone(), |query| format!("{task}\nPublic web query: {query}"))
-                            }).collect();
-                            self.agent_access.approve_squadron(&approval, endpoint.parallel, token, &emit).await?;
                             let run_index = squadron_runs.len();
                             squadron_runs.push(tasks.iter().enumerate().map(|(i, task)| squadron::Worker {
                                 assignment: task.clone(),
@@ -1838,11 +1875,8 @@ Best practices: read files before editing, use search_files with regex to locate
                 emit(ChatEvent::SearchStatus { status: SearchStatus::Failed })?;
                 on_text("I couldn’t find individual news articles with recent publication information for this request.", false)?;
             } else if attempted_search && !has_final_reply {
-                let fallback = match &last_results {
-                    Some(results) => format!("I searched the web but couldn't produce a well-cited answer from those results.\n\nHere are the search results I found:\n\n{results}"),
-                    None => "I couldn't retrieve web results for this reply.".into(),
-                };
-                on_text(&format!("\n\n{fallback}"), false)?;
+                // Search was attempted but model didn't produce a final answer.
+                // Don't add fallback text — let the search results speak for themselves.
             }
             if !news && checked_answer && !source_links.is_empty() {
                 let links = source_links.iter().take(8).map(|link| format!("- <{link}>")).collect::<Vec<_>>().join("\n");
@@ -1892,6 +1926,30 @@ Best practices: read files before editing, use search_files with regex to locate
         self.closing.cancel();
         self.server.lock().unwrap().take();
     }
+}
+
+/// Split text into chunks of at most `max_chars` characters, breaking at
+/// word boundaries when possible.
+fn split_text_chunks(text: &str, max_chars: usize) -> Vec<String> {
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        if current.len() + word.len() + 1 > max_chars && !current.is_empty() {
+            chunks.push(current.trim().to_string());
+            current = String::new();
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+    }
+    if !current.trim().is_empty() {
+        chunks.push(current.trim().to_string());
+    }
+    if chunks.is_empty() && !text.trim().is_empty() {
+        chunks.push(text.trim().to_string());
+    }
+    chunks
 }
 
 #[cfg(test)]

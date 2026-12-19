@@ -785,6 +785,7 @@ impl Access {
         decision
     }
 
+    #[allow(dead_code)]
     pub async fn approve_squadron(
         &self,
         tasks: &[String],

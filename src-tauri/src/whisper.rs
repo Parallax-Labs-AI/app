@@ -60,12 +60,13 @@ pub fn whisper_dir(root: &Path) -> PathBuf {
 
 pub fn binary_path(root: &Path) -> PathBuf {
     let dir = whisper_dir(root);
-    if cfg!(target_os = "windows") {
-        dir.join("whisper-cli.exe")
-    } else if cfg!(target_os = "macos") {
-        dir.join("whisper-cli")
+    let name = if cfg!(target_os = "windows") { "whisper-cli.exe" } else { "whisper-cli" };
+    // Check root first, then Release/ subfolder (whisper.cpp zips extract into Release/)
+    let root_path = dir.join(name);
+    if root_path.is_file() {
+        root_path
     } else {
-        dir.join("whisper-cli")
+        dir.join("Release").join(name)
     }
 }
 
@@ -115,16 +116,20 @@ async fn find_binary_asset(client: &Client) -> Result<(String, String, u64)> {
         .json()
         .await?;
 
-    // Search through releases for one with Windows binary assets
+    // Search through releases for the Windows x64 CPU binary.
+    // The correct asset is named "whisper-bin-x64.zip" (no "win" prefix).
+    // Must exclude: Win32 (32-bit), arm64, cuda, opencl, blas
     for release in &releases {
         for asset in &release.assets {
             let name = asset.name.to_lowercase();
             if name.ends_with(".zip")
-                && (name.contains("win") || name.contains("windows"))
-                && (name.contains("x64") || name.contains("x86_64") || name.contains("amd64"))
+                && name.contains("bin-x64")
+                && !name.contains("win32")
+                && !name.contains("arm64")
+                && !name.contains("aarch64")
                 && !name.contains("cuda")
                 && !name.contains("opencl")
-                && !name.contains("arm64")
+                && !name.contains("blas")
             {
                 return Ok((
                     release.tag_name.clone(),
@@ -135,11 +140,20 @@ async fn find_binary_asset(client: &Client) -> Result<(String, String, u64)> {
         }
     }
 
-    // Fallback: any zip with "bin" in the name
+    // Fallback: any zip with "bin" and "x64" but not the wrong architectures
     for release in &releases {
         for asset in &release.assets {
             let name = asset.name.to_lowercase();
-            if name.ends_with(".zip") && name.contains("bin") && !name.contains("cuda") {
+            if name.ends_with(".zip")
+                && name.contains("bin")
+                && name.contains("x64")
+                && !name.contains("win32")
+                && !name.contains("arm64")
+                && !name.contains("aarch64")
+                && !name.contains("cuda")
+                && !name.contains("opencl")
+                && !name.contains("blas")
+            {
                 return Ok((
                     release.tag_name.clone(),
                     asset.browser_download_url.clone(),
@@ -149,7 +163,7 @@ async fn find_binary_asset(client: &Client) -> Result<(String, String, u64)> {
         }
     }
 
-    bail!("No Windows binary found in any whisper.cpp release.")
+    bail!("No Windows x64 binary found in any whisper.cpp release.")
 }
 
 /// Download and install whisper.cpp binary + model.
@@ -226,12 +240,22 @@ pub async fn install(
         let mut found = None;
         for entry in walkdir(&extract_dir)? {
             if entry.file_name().is_some_and(|n| n.to_string_lossy() == target_name) {
-                found = Some(entry);
+                found = Some(entry.clone());
                 break;
             }
         }
-        let cli = found.context("whisper-cli not found in extracted archive.")?;
-        fs::copy(&cli, binary_path(root))?;
+        let _cli = found.context("whisper-cli not found in extracted archive.")?;
+
+        // Copy ALL files from the extracted directory to the whisper dir,
+        // not just the .exe — whisper-cli needs companion DLLs on Windows.
+        for entry in walkdir(&extract_dir)? {
+            let relative = entry.strip_prefix(&extract_dir)?;
+            let dest = dir.join(relative);
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(&entry, &dest)?;
+        }
 
         // Clean up
         fs::remove_file(&zip_path)?;

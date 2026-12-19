@@ -8,13 +8,18 @@ mod extensions;
 mod hardware;
 mod inference;
 mod memory;
+#[allow(dead_code)]
+mod memories;
 mod models;
+#[allow(dead_code)]
+mod piper;
 mod runtime;
 mod search;
 mod server;
 mod settings;
 mod squadron;
 mod weather;
+#[allow(dead_code)]
 mod whisper;
 mod transfer;
 mod updates;
@@ -261,19 +266,11 @@ fn get_thread(state: AppState<'_>, id: String) -> Api<Thread> {
 
 #[tauri::command]
 fn update_chat(state: AppState<'_>, id: String, title: String, system_prompt: String) -> Api<()> {
-    let _guard = state
-        .gate
-        .try_lock()
-        .map_err(|_| "Wait for the current model or reply to finish.".to_owned())?;
     api(state.db.update_chat(&id, &title, &system_prompt))
 }
 
 #[tauri::command]
 fn delete_chat(state: AppState<'_>, id: Option<String>) -> Api<()> {
-    let _guard = state
-        .gate
-        .try_lock()
-        .map_err(|_| "Wait for the current model or reply to finish.".to_owned())?;
     api(state.db.delete_chat(id.as_deref()))
 }
 
@@ -312,18 +309,8 @@ async fn compact_chat(state: AppState<'_>, id: String) -> Api<()> {
 }
 
 #[tauri::command]
-async fn transcribe_audio(state: AppState<'_>, audio_base64: String) -> Api<String> {
-    api(state.transcribe_audio(&audio_base64).await)
-}
-
-#[tauri::command]
-async fn install_whisper(state: AppState<'_>, model: String) -> Api<()> {
-    api(state.install_whisper(&model).await)
-}
-
-#[tauri::command]
-fn uninstall_whisper(state: AppState<'_>) -> Api<()> {
-    api(state.uninstall_whisper())
+async fn tts_edge(state: AppState<'_>, text: String) -> Api<Vec<String>> {
+    api(state.tts_edge(&text).await)
 }
 
 #[tauri::command]
@@ -381,13 +368,6 @@ fn main() {
                     search_app.prepare_search().await;
                 });
             }
-            // Auto-download whisper.cpp if not installed
-            if !whisper::is_installed(&app.root) {
-                let whisper_app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = whisper_app.install_whisper(whisper::DEFAULT_MODEL).await;
-                });
-            }
             if preferences.autoload {
                 if let Some(id) = preferences.default_model {
                     tauri::async_runtime::spawn(async move {
@@ -432,9 +412,7 @@ fn main() {
             stop_chat,
             chat_context,
             compact_chat,
-            transcribe_audio,
-            install_whisper,
-            uninstall_whisper,
+            tts_edge,
             agent_decide,
             clear_agent_permissions,
             diagnostic_logs

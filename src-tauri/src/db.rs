@@ -141,7 +141,7 @@ impl Database {
                 CREATE TABLE pending_downloads(id TEXT PRIMARY KEY, directory TEXT NOT NULL);
                 PRAGMA user_version=1; COMMIT;")?;
         }
-        ensure!(version <= 6, "This database requires a newer Parallax App.");
+        ensure!(version <= 7, "This database requires a newer Parallax App.");
         if version < 2 {
             db.execute_batch(
                 "BEGIN;
@@ -167,6 +167,14 @@ impl Database {
         }
         if version < 6 {
             db.execute_batch("BEGIN; ALTER TABLE messages ADD COLUMN images TEXT NOT NULL DEFAULT '[]'; PRAGMA user_version=6; COMMIT;")?;
+        }
+        if version < 7 {
+            db.execute_batch(
+                "BEGIN;
+                CREATE TABLE memories(id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, chat TEXT, created INTEGER NOT NULL);
+                CREATE INDEX memories_created ON memories(created);
+                PRAGMA user_version=7; COMMIT;",
+            )?;
         }
         Ok(Self(Mutex::new(db)))
     }
@@ -616,6 +624,52 @@ impl Database {
         )?;
         txn.execute("UPDATE chats SET updated=unixepoch() WHERE id=?", [chat_id])?;
         txn.commit()?;
+        Ok(())
+    }
+
+    // ── Memories ───────────────────────────────────────────────────
+
+    #[allow(dead_code)]
+    pub fn add_memory(&self, content: &str, chat: Option<&str>) -> Result<i64> {
+        let db = self.db()?;
+        db.execute(
+            "INSERT INTO memories(content, chat, created) VALUES(?, ?, unixepoch())",
+            params![content, chat],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    pub fn memories(&self, limit: usize) -> Result<Vec<(i64, String, Option<String>, i64)>> {
+        let db = self.db()?;
+        let mut stmt = db.prepare(
+            "SELECT id, content, chat, created FROM memories ORDER BY created DESC LIMIT ?",
+        )?;
+        let rows = stmt.query_map([limit as i64], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?;
+        let mut result = Vec::new();
+        for row in rows {
+            result.push(row?);
+        }
+        Ok(result)
+    }
+
+    #[allow(dead_code)]
+    pub fn delete_memory(&self, id: i64) -> Result<()> {
+        let db = self.db()?;
+        db.execute("DELETE FROM memories WHERE id=?", [id])?;
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub fn clear_memories(&self) -> Result<()> {
+        let db = self.db()?;
+        db.execute("DELETE FROM memories", [])?;
         Ok(())
     }
 }

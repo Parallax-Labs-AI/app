@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
 import { Cpu, Database, Gauge, LoaderCircle, MessageSquare, Monitor, RotateCcw, ShieldCheck, Users, Wrench, Settings2, Boxes, Terminal, HardDrive, Info } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import { backendName, bytes, errorText, type Conversation, type ModelPreferences, type Settings, type Snapshot } from './types'
@@ -55,8 +55,6 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
   const [logs, setLogs] = useState<string[] | null>(null)
   const [logError, setLogError] = useState('')
   const [saving, setSaving] = useState(false)
-  const [whisperInstalling, setWhisperInstalling] = useState(false)
-  const [whisperError, setWhisperError] = useState('')
   const generalSettings = {
     ...settings,
     modelDirectory: snapshot.settings.modelDirectory,
@@ -70,6 +68,7 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
   }
   const dirty = JSON.stringify(generalSettings) !== JSON.stringify(snapshot.settings)
   const field = <K extends keyof Settings>(key: K, value: Settings[K]) => setSettings(current => ({ ...current, [key]: value }))
+
   const loadLogs = async () => {
     try { setLogs(await invoke<string[]>('diagnostic_logs')); setLogError('') }
     catch (error) { setLogError(errorText(error)) }
@@ -211,7 +210,7 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
                 await invoke('update_runtime')
                 onUpdateComplete?.()
               } catch (error) {
-                setWhisperError(errorText(error))
+                setLogError(errorText(error))
               }
             }}>
               Update to {runtimeUpdateAvailable}
@@ -219,28 +218,6 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
           )}
         </div>
       </SettingsRow>
-      <SettingsRow label="Whisper (STT)" detail={snapshot.whisper.binaryInstalled && snapshot.whisper.modelInstalled ? `Ready · ${snapshot.whisper.modelName} model` : 'Not installed'}>
-        <div className="settings-actions" style={{ margin: 0 }}>
-          {!snapshot.whisper.binaryInstalled || !snapshot.whisper.modelInstalled
-            ? <button type="button" className="button secondary" disabled={busy || whisperInstalling} onClick={async () => {
-                setWhisperInstalling(true)
-                setWhisperError('')
-                try {
-                  await invoke('install_whisper', { model: 'base.en' })
-                } catch (error) {
-                  setWhisperError(errorText(error))
-                } finally {
-                  setWhisperInstalling(false)
-                }
-              }}>
-              {whisperInstalling && <LoaderCircle size={14} className="spin" />}
-              {whisperInstalling ? 'Installing…' : 'Install'}
-            </button>
-            : <button type="button" className="button ghost danger-text" disabled={busy} onClick={() => void invoke('uninstall_whisper')}>Uninstall</button>}
-        </div>
-      </SettingsRow>
-      {whisperInstalling && snapshot.runtimeProgress && <ProgressView progress={snapshot.runtimeProgress} />}
-      {whisperError && <ErrorBanner text={whisperError} onDismiss={() => setWhisperError('')} />}
       <SettingsRow label="Server status" detail={snapshot.server.detail ?? undefined}><span className={`value-pill ${snapshot.server.phase === 'ready' ? 'good' : ''}`}>{snapshot.server.phase === 'ready' ? `Ready · ${backendName(snapshot.server.backend)}` : snapshot.server.phase === 'idle' ? 'Stopped' : snapshot.server.phase === 'error' ? 'Needs attention' : 'Loading model'}</span></SettingsRow>
       <SettingsRow label="Detected hardware" detail={snapshot.hardware.gpu ?? snapshot.hardware.cpu}><span className="value-pill">{snapshot.hardware.memory ? bytes(snapshot.hardware.memory) : 'Memory unavailable'}</span></SettingsRow>
       {snapshot.runtimeProgress && <ProgressView progress={snapshot.runtimeProgress} />}

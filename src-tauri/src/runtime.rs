@@ -25,18 +25,20 @@ pub struct Manifest {
 #[derive(Deserialize)]
 struct GithubRelease {
     tag_name: String,
+    #[allow(dead_code)]
     prerelease: bool,
     assets: Vec<GithubAsset>,
 }
 
 #[derive(Deserialize)]
-struct GithubAsset {
+pub struct GithubAsset {
     name: String,
     size: u64,
     browser_download_url: String,
 }
 
 /// A dynamically-fetched asset for download
+#[allow(dead_code)]
 pub struct DynamicAsset {
     pub name: String,
     pub size: u64,
@@ -470,7 +472,7 @@ pub async fn install_dynamic(
         .send()
         .await?
         .error_for_status()?;
-    let mut file = fs::File::create(&archive_path)?;
+    let file = fs::File::create(&archive_path)?;
     let mut downloaded = 0u64;
     let mut stream = response.bytes_stream();
     use futures_util::StreamExt;
@@ -519,7 +521,7 @@ pub async fn install_dynamic(
             break;
         }
     }
-    let exe = found_exe.context("llama-server not found in extracted archive.")?;
+    let _exe = found_exe.context("llama-server not found in extracted archive.")?;
 
     // For Windows CUDA, also download and extract the cudart zip to get CUDA runtime DLLs
     if let Some(cudart) = cudart_asset {

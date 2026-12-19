@@ -27,6 +27,9 @@ export interface Settings {
   topP: number
   topK: number
   gpuLayers: number | null
+  thinking: boolean
+  memoryEnabled: boolean
+  ttsVoice: string
 }
 export interface Hardware {
   os: string
@@ -93,6 +96,7 @@ export interface Snapshot {
   modelDirectory: string
   importing: Progress | null
   whisper: { binaryInstalled: boolean; modelInstalled: boolean; modelName: string; binaryPath: string }
+  piper: { binaryInstalled: boolean; voiceInstalled: boolean; voiceName: string; binaryPath: string }
 }
 export interface ModelPreferences {
   contextMode: 'recommended' | 'most' | 'custom'

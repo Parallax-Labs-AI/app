@@ -1,6 +1,6 @@
 [package]
 name = "parallax-app"
-version = "0.7.3"
+version = "0.8.1"
 edition = "2021"
 build = "build.rs"
 
@@ -13,6 +13,7 @@ ash = { version = "0.38", default-features = false, features = ["loaded"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 cap-std = "=4.0.3"
+edge-tts-rust = "0.1"
 flate2 = "1"
 fs2 = "0.4"
 futures-util = "0.3"

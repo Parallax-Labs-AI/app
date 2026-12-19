@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, ArrowUp, ArrowUpRight, AudioLines, BookOpen, Brain, ChevronRight, GitFork, Code2, FileText, Globe, Image, LoaderCircle, Mic, MicOff, Pencil, RotateCcw, Search, Square, Terminal, ThumbsDown, ThumbsUp, TriangleAlert, Volume2, X } from 'lucide-react'
+import { ArrowRight, ArrowUp, ArrowUpRight, BookOpen, Brain, ChevronRight, GitFork, Code2, FileText, Globe, Image, LoaderCircle, Pencil, RotateCcw, Search, Square, Terminal, ThumbsDown, ThumbsUp, TriangleAlert, Volume2, X } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import Markdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
@@ -13,6 +13,49 @@ import { greetingFor } from './greeting'
 import { splitSearchSources } from './searchSources'
 import { bytes, variantId, type Action, type ChatMode, type CatalogModel, type Message, type Project, type SearchStatus, type SquadronWorker, type Snapshot, type Thread, type Turn } from './types'
 import { Brand, CopyButton, ErrorBanner, IconButton, ProgressView } from './ui'
+
+// SpeechRecognition types (Web Speech API)
+declare global {
+  interface Window {
+    SpeechRecognition?: new () => SpeechRecognition
+    webkitSpeechRecognition?: new () => SpeechRecognition
+  }
+}
+interface SpeechRecognition extends EventTarget {
+  continuous: boolean
+  interimResults: boolean
+  lang: string
+  onstart: ((this: SpeechRecognition, ev: Event) => void) | null
+  onresult: ((this: SpeechRecognition, ev: SpeechRecognitionEvent) => void) | null
+  onerror: ((this: SpeechRecognition, ev: SpeechRecognitionErrorEvent) => void) | null
+  onend: ((this: SpeechRecognition, ev: Event) => void) | null
+  start(): void
+  stop(): void
+  abort(): void
+}
+interface SpeechRecognitionEvent extends Event {
+  resultIndex: number
+  results: SpeechRecognitionResultList
+}
+interface SpeechRecognitionResultList {
+  length: number
+  item(index: number): SpeechRecognitionResult
+  [index: number]: SpeechRecognitionResult
+}
+interface SpeechRecognitionResult {
+  isFinal: boolean
+  length: number
+  item(index: number): SpeechRecognitionAlternative
+  [index: number]: SpeechRecognitionAlternative
+}
+interface SpeechRecognitionAlternative {
+  transcript: string
+  confidence: number
+}
+interface SpeechRecognitionErrorEvent extends Event {
+  error: string
+  message: string
+}
 
 const examples = [
   { icon: FileText, title: 'Draft an email', prompt: 'Help me draft a short, friendly email to follow up after a meeting.' },
@@ -129,11 +172,40 @@ function SquadronActivity({ workers, live }: { workers: SquadronWorker[]; live?:
   </details>
 }
 
+const LOADING_WORDS = [
+  'Contemplating',
+  'Reasoning',
+  'Analyzing',
+  'Synthesizing',
+  'Computing',
+  'Processing',
+  'Reflecting',
+  'Calculating',
+  'Considering',
+  'Evaluating',
+]
+
+function RotatingStatus() {
+  const [index, setIndex] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setIndex(i => (i + 1) % LOADING_WORDS.length)
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const word = LOADING_WORDS[index]
+  return <span role="status" className="working">
+    <LoaderCircle size={17} className="spin" />
+    <span key={index} className="rotating-word">{word}…</span>
+  </span>
+}
+
 const MessageBubble = memo(function MessageBubble({ message, live, searchStatus, edit, regenerate, modelName }: {
   message: Message; live?: boolean; searchStatus?: SearchStatus | null; edit?: () => void; regenerate?: () => void; modelName?: string
 }) {
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null)
   const [isSpeaking, setIsSpeaking] = useState(false)
+  const speakAudioRef = useRef<HTMLAudioElement | null>(null)
   const user = message.role === 'user'
   const oldBlock = !user && message.content.trimStart().startsWith('<think>')
     ? message.content.trimStart().slice('<think>'.length) : null
@@ -144,25 +216,39 @@ const MessageBubble = memo(function MessageBubble({ message, live, searchStatus,
 
   const speakText = [reasoning, content].filter(Boolean).join('\n\n')
 
-  const toggleSpeak = () => {
+  const toggleSpeak = async () => {
     if (isSpeaking) {
-      window.speechSynthesis.cancel()
+      if (speakAudioRef.current) {
+        speakAudioRef.current.pause()
+        speakAudioRef.current = null
+      }
       setIsSpeaking(false)
     } else if (speakText.trim()) {
-      // Cancel any ongoing speech
-      window.speechSynthesis.cancel()
-      const utterance = new SpeechSynthesisUtterance(speakText)
-      utterance.onend = () => setIsSpeaking(false)
-      utterance.onerror = () => setIsSpeaking(false)
-      // Pick a natural-sounding voice if available
-      const voices = window.speechSynthesis.getVoices()
-      const preferred = voices.find(v => v.lang.startsWith('en') && /natural|premium|enhanced/i.test(v.name))
-        || voices.find(v => v.lang.startsWith('en'))
-      if (preferred) utterance.voice = preferred
-      utterance.rate = 1.0
-      utterance.pitch = 1.0
-      window.speechSynthesis.speak(utterance)
-      setIsSpeaking(true)
+      try {
+        const chunks = await invoke<string[]>('tts_edge', { text: speakText })
+        if (!chunks.length) return
+
+        setIsSpeaking(true)
+        for (const chunk of chunks) {
+          const binary = atob(chunk)
+          const bytes = new Uint8Array(binary.length)
+          for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j)
+          const blob = new Blob([bytes], { type: 'audio/mpeg' })
+          const url = URL.createObjectURL(blob)
+          const audio = new Audio(url)
+          speakAudioRef.current = audio
+
+          await new Promise<void>((resolve, reject) => {
+            audio.onended = () => { URL.revokeObjectURL(url); resolve() }
+            audio.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Playback failed')) }
+            audio.play().catch(reject)
+          })
+        }
+        setIsSpeaking(false)
+      } catch (error) {
+        console.error('[tts] Edge TTS failed:', error)
+        setIsSpeaking(false)
+      }
     }
   }
 
@@ -184,7 +270,7 @@ const MessageBubble = memo(function MessageBubble({ message, live, searchStatus,
           <div className="reasoning-content"><MessageMarkdown content={reasoning} /></div>
         </details>}
         {body.trim() ? <MessageMarkdown content={body} /> : live && !reasoning && !sources.length ?
-          <span role="status" className="working"><LoaderCircle size={17} className="spin" /> Generating reply…</span> : null}
+          <RotatingStatus /> : null}
         {sources.length > 0 && <SourceList sources={sources} />}
       </>}
       {!live && (content || reasoning || message.squadron?.length) && <div className="message-actions">
@@ -203,9 +289,10 @@ const MessageBubble = memo(function MessageBubble({ message, live, searchStatus,
   </article>
 })
 
-const LazyMessage = memo(function LazyMessage({ message, heightCache, ...props }: {
+const LazyMessage = memo(function LazyMessage({ message, cacheKey, heightCache, ...props }: {
   message: Message
-  heightCache: React.MutableRefObject<Map<number, number>>
+  cacheKey: string
+  heightCache: React.MutableRefObject<Map<string, number>>
   live?: boolean
   searchStatus?: SearchStatus | null
   edit?: () => void
@@ -222,15 +309,15 @@ const LazyMessage = memo(function LazyMessage({ message, heightCache, ...props }
       if (entry.isIntersecting) {
         setActive(true)
       } else {
-        heightCache.current.set(message.id, el.offsetHeight)
+        heightCache.current.set(cacheKey, el.offsetHeight)
         setActive(false)
       }
     }, { rootMargin: '800px 0px' })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [message.id, heightCache])
+  }, [cacheKey, heightCache])
 
-  const cachedHeight = heightCache.current.get(message.id)
+  const cachedHeight = heightCache.current.get(cacheKey)
   return <div ref={ref} style={!active && cachedHeight ? { minHeight: cachedHeight } : undefined}>
     {active
       ? <MessageBubble message={message} {...props} />
@@ -262,39 +349,14 @@ export function Chat({ mode, project, projectControl, mcpControl, usedContext, s
   const [editing, setEditing] = useState<number | null>(null)
   const [images, setImages] = useState<string[]>([])
   const [compacting, setCompacting] = useState(false)
-  const [isRecording, setIsRecording] = useState(false)
-  const [recordingTime, setRecordingTime] = useState(0)
-  const [voiceMode, setVoiceMode] = useState(false)
-  const [continuousMode, setContinuousMode] = useState(false)
-  const [isSpeaking, setIsSpeaking] = useState(false)
   const [greeting, setGreeting] = useState(() => greetingFor(new Date(), navigator.language))
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const sticky = useRef(true)
-  const heightCache = useRef<Map<number, number>>(new Map())
-  const mediaRecorder = useRef<MediaRecorder | null>(null)
-  const audioChunks = useRef<Blob[]>([])
-  const recordingTimer = useRef<number | null>(null)
-  const lastSpokenId = useRef<number | null>(null)
-  const voiceModeRef = useRef(voiceMode)
-  voiceModeRef.current = voiceMode
-  const continuousModeRef = useRef(continuousMode)
-  continuousModeRef.current = continuousMode
-  // Continuous mode audio monitoring
-  const audioContextRef = useRef<AudioContext | null>(null)
-  const analyserRef = useRef<AnalyserNode | null>(null)
-  const continuousStreamRef = useRef<MediaStream | null>(null)
-  const monitorIntervalRef = useRef<number | null>(null)
-  const silenceStartRef = useRef<number | null>(null)
-  const speechStartRef = useRef<number | null>(null)
-  // State refs for use inside the monitoring interval closure
-  const isRecordingRef = useRef(isRecording)
-  isRecordingRef.current = isRecording
+  const heightCache = useRef<Map<string, number>>(new Map())
   const busyRef = useRef(busy)
   busyRef.current = busy
-  const isSpeakingRef = useRef(isSpeaking)
-  isSpeakingRef.current = isSpeaking
   const threadId = thread?.conversation.id
   const activeReply = reply && (!threadId || reply.chatId === threadId) ? reply : null
   const ready = snapshot.server.phase === 'ready'
@@ -491,193 +553,6 @@ export function Chat({ mode, project, projectControl, mcpControl, usedContext, s
     }
   }
 
-  const startRecording = async (existingStream?: MediaStream) => {
-    try {
-      const stream = existingStream ?? await navigator.mediaDevices.getUserMedia({ audio: true })
-      const recorder = new MediaRecorder(stream)
-      mediaRecorder.current = recorder
-      audioChunks.current = []
-
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) audioChunks.current.push(event.data)
-      }
-
-      recorder.onstop = async () => {
-        if (!existingStream) stream.getTracks().forEach(track => track.stop())
-        const blob = new Blob(audioChunks.current, { type: 'audio/webm' })
-        const reader = new FileReader()
-        reader.onload = async () => {
-          const base64 = (reader.result as string).split(',')[1]
-          try {
-            const text = await invoke<string>('transcribe_audio', { audioBase64: base64 })
-            if (voiceModeRef.current && text.trim()) {
-              sticky.current = true
-              const turn: Turn = { type: 'send', content: text.trim() }
-              void compose(turn)
-            } else {
-              setDraft(prev => prev ? `${prev} ${text}` : text)
-            }
-          } catch (error) {
-            console.error('Transcription failed:', error)
-          }
-        }
-        reader.readAsDataURL(blob)
-      }
-
-      recorder.start()
-      setIsRecording(true)
-      setRecordingTime(0)
-      recordingTimer.current = window.setInterval(() => {
-        setRecordingTime(t => t + 1)
-      }, 1000)
-    } catch (error) {
-      console.error('Microphone access failed:', error)
-    }
-  }
-
-  const stopRecording = () => {
-    if (mediaRecorder.current && isRecordingRef.current) {
-      mediaRecorder.current.stop()
-      setIsRecording(false)
-      if (recordingTimer.current) {
-        clearInterval(recordingTimer.current)
-        recordingTimer.current = null
-      }
-    }
-  }
-
-  // ── Continuous mode: silence-detection voice loop ──────────────────
-  const SPEECH_THRESHOLD = 18   // avg frequency value (0-255) above which we consider speech
-  const SILENCE_MS = 1400       // stop recording after this much silence
-  const MIN_SPEECH_MS = 250     // ignore blips shorter than this
-
-  const stopContinuousMonitoring = () => {
-    if (monitorIntervalRef.current) {
-      clearInterval(monitorIntervalRef.current)
-      monitorIntervalRef.current = null
-    }
-    if (continuousStreamRef.current) {
-      continuousStreamRef.current.getTracks().forEach(t => t.stop())
-      continuousStreamRef.current = null
-    }
-    if (audioContextRef.current) {
-      audioContextRef.current.close()
-      audioContextRef.current = null
-    }
-    analyserRef.current = null
-    silenceStartRef.current = null
-    speechStartRef.current = null
-  }
-
-  const startContinuousMonitoring = async () => {
-    if (monitorIntervalRef.current) return // already running
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      continuousStreamRef.current = stream
-      const ctx = new AudioContext()
-      audioContextRef.current = ctx
-      const source = ctx.createMediaStreamSource(stream)
-      const analyser = ctx.createAnalyser()
-      analyser.fftSize = 256
-      analyser.smoothingTimeConstant = 0.3
-      source.connect(analyser)
-      analyserRef.current = analyser
-
-      const dataArray = new Uint8Array(analyser.frequencyBinCount)
-
-      monitorIntervalRef.current = window.setInterval(() => {
-        const analyser = analyserRef.current
-        if (!analyser) return
-        analyser.getByteFrequencyData(dataArray)
-        let sum = 0
-        for (let i = 0; i < dataArray.length; i++) sum += dataArray[i]
-        const avg = sum / dataArray.length
-        const now = Date.now()
-        const recording = isRecordingRef.current
-        const busyNow = busyRef.current
-        const speaking = isSpeakingRef.current
-
-        if (avg > SPEECH_THRESHOLD) {
-          silenceStartRef.current = null
-          if (speaking) {
-            // User interrupted TTS — cancel speech and start recording
-            window.speechSynthesis.cancel()
-            setIsSpeaking(false)
-            speechStartRef.current = now
-            return
-          }
-          if (speechStartRef.current === null) {
-            speechStartRef.current = now
-          } else if (now - speechStartRef.current >= MIN_SPEECH_MS && !recording && !busyNow) {
-            speechStartRef.current = null
-            void startRecording(continuousStreamRef.current ?? undefined)
-          }
-        } else {
-          speechStartRef.current = null
-          if (recording) {
-            if (silenceStartRef.current === null) {
-              silenceStartRef.current = now
-            } else if (now - silenceStartRef.current >= SILENCE_MS) {
-              silenceStartRef.current = null
-              stopRecording()
-            }
-          }
-        }
-      }, 100)
-    } catch (error) {
-      console.error('Continuous monitoring failed:', error)
-    }
-  }
-
-  // Auto-speak the latest assistant message when voice mode is on and generation completes
-  useEffect(() => {
-    if (!voiceMode || busy || isRecording || isSpeaking) return
-    const latest = visible.at(-1)
-    if (!latest || latest.role !== 'assistant' || latest.id === lastSpokenId.current) return
-    const text = [latest.reasoning, latest.content].filter(Boolean).join('\n\n').trim()
-    if (!text) return
-    lastSpokenId.current = latest.id
-    window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.onend = () => setIsSpeaking(false)
-    utterance.onerror = () => setIsSpeaking(false)
-    const voices = window.speechSynthesis.getVoices()
-    const preferred = voices.find(v => v.lang.startsWith('en') && /natural|premium|enhanced/i.test(v.name))
-      || voices.find(v => v.lang.startsWith('en'))
-    if (preferred) utterance.voice = preferred
-    utterance.rate = 1.0
-    window.speechSynthesis.speak(utterance)
-    setIsSpeaking(true)
-  }, [voiceMode, busy, isRecording, isSpeaking, visible])
-
-  // Voice mode: start/stop recording or continuous monitoring based on mode
-  useEffect(() => {
-    if (!voiceMode || !canCompose) {
-      if (continuousMode) stopContinuousMonitoring()
-      return
-    }
-    if (continuousMode) {
-      // Continuous mode: start silence detection instead of auto-recording
-      if (!busy && !isRecording && !isSpeaking) {
-        void startContinuousMonitoring()
-      }
-    } else {
-      // Classic voice mode: auto-start recording when idle
-      if (busy || isRecording || isSpeaking) return
-      const latest = visible.at(-1)
-      if (latest?.role === 'user') return
-      void startRecording()
-    }
-  }, [voiceMode, continuousMode, busy, isRecording, isSpeaking, canCompose, visible])
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      stopContinuousMonitoring()
-      window.speechSynthesis.cancel()
-    }
-  }, [])
-
   const submit = () => {
     if ((!draft.trim() && !images.length) || !canCompose || busy) return
     sticky.current = true
@@ -719,29 +594,6 @@ export function Chat({ mode, project, projectControl, mcpControl, usedContext, s
       const reader = new FileReader()
       reader.onload = () => setImages(prev => [...prev, reader.result as string])
       reader.readAsDataURL(file)
-    }
-  }
-
-  const toggleVoiceMode = () => {
-    const next = !voiceMode
-    setVoiceMode(next)
-    if (!next) {
-      setContinuousMode(false)
-      stopContinuousMonitoring()
-      if (isRecording) stopRecording()
-      window.speechSynthesis.cancel()
-      setIsSpeaking(false)
-    }
-  }
-
-  const toggleContinuousMode = () => {
-    const next = !continuousMode
-    setContinuousMode(next)
-    if (!next) {
-      stopContinuousMonitoring()
-      if (isRecording) stopRecording()
-    } else if (!voiceMode) {
-      setVoiceMode(true)
     }
   }
 
@@ -797,7 +649,7 @@ export function Chat({ mode, project, projectControl, mcpControl, usedContext, s
           : null}
         {snapshot.runtimeProgress && <ProgressView progress={snapshot.runtimeProgress} />}
       </div> : <div className="message-list">
-        {visible.map(message => <LazyMessage key={message.id} message={message} heightCache={heightCache}
+        {visible.map((message, index) => <LazyMessage key={`${message.id}-${index}`} cacheKey={`${message.id}-${index}`} message={message} heightCache={heightCache}
           modelName={activeEntry?.label}
           live={!!activeReply && message.id === latest?.id}
           searchStatus={activeReply && message.id === latest?.id ? activeReply.searchStatus : null}
@@ -854,24 +706,6 @@ export function Chat({ mode, project, projectControl, mcpControl, usedContext, s
             ]}
             onChange={handlePick} />
 
-          {isRecording && <span className="recording-indicator">
-            <span className="recording-dot" />
-            {Math.floor(recordingTime / 60)}:{String(recordingTime % 60).padStart(2, '0')}
-          </span>}
-          <button type="button" className={`mic-button ${voiceMode ? 'voice-active' : ''} ${isRecording ? 'recording' : ''}`}
-            aria-label={voiceMode ? 'Voice mode on — tap to exit' : 'Voice mode — tap to start hands-free conversation'}
-            title={voiceMode ? 'Voice mode on — tap to exit' : 'Voice mode — tap to start hands-free conversation'}
-            disabled={!canCompose || busy}
-            onClick={toggleVoiceMode}>
-            {isRecording ? <MicOff size={18} /> : <Mic size={18} />}
-          </button>
-          {voiceMode && <button type="button" className={`composer-toggle voice-mode-toggle ${continuousMode ? 'active' : ''}`}
-            aria-pressed={continuousMode}
-            title={continuousMode ? 'Continuous mode on — tap to exit' : 'Continuous mode — talk naturally, no tapping'}
-            disabled={!canCompose || busy}
-            onClick={toggleContinuousMode}>
-            <AudioLines size={15} />
-          </button>}
           {activeReply ? <button type="button" className="send-button" aria-label="Stop generation" title="Stop generation" onClick={stop}><Square size={15} fill="currentColor" /></button>
             : <button type="submit" className="send-button" aria-label="Send message" title="Send message" disabled={!canCompose || busy || (!draft.trim() && !images.length)}><ArrowUp size={21} /></button>}
         </div>

@@ -34,6 +34,18 @@ pub struct Settings {
     pub gpu_layers: Option<u32>,
     #[serde(default)]
     pub thinking: bool,
+    #[serde(default = "default_true")]
+    pub memory_enabled: bool,
+    #[serde(default = "default_tts_voice")]
+    pub tts_voice: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_tts_voice() -> String {
+    "en-GB".to_string()
 }
 
 impl Default for Settings {
@@ -67,6 +79,8 @@ impl Default for Settings {
             top_k: 40,
             gpu_layers: None,
             thinking: false,
+            memory_enabled: true,
+            tts_voice: "en-GB".to_string(),
         }
     }
 }
