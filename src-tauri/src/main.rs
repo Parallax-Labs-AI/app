@@ -14,6 +14,8 @@ mod search;
 mod server;
 mod settings;
 mod squadron;
+mod weather;
+mod whisper;
 mod transfer;
 mod updates;
 
@@ -153,6 +155,16 @@ async fn setup_runtime(state: AppState<'_>, repair: bool) -> Api<Option<String>>
 }
 
 #[tauri::command]
+async fn update_runtime(state: AppState<'_>) -> Api<()> {
+    api(state.inner().update_runtime().await)
+}
+
+#[tauri::command]
+async fn check_runtime_update(state: AppState<'_>) -> Api<serde_json::Value> {
+    api(state.inner().check_runtime_update().await)
+}
+
+#[tauri::command]
 fn start_download(state: AppState<'_>, id: String) -> Api<()> {
     api(state.inner().begin_download(&id))
 }
@@ -160,6 +172,11 @@ fn start_download(state: AppState<'_>, id: String) -> Api<()> {
 #[tauri::command]
 fn control_download(state: AppState<'_>, id: String, discard: bool) -> Api<()> {
     api(state.control_download(&id, discard))
+}
+
+#[tauri::command]
+fn download_mmproj(state: AppState<'_>, model_id: String) -> Api<()> {
+    api(state.inner().download_mmproj(&model_id))
 }
 
 #[tauri::command]
@@ -290,6 +307,26 @@ async fn chat_context(state: AppState<'_>, id: Option<String>) -> Api<usize> {
 }
 
 #[tauri::command]
+async fn compact_chat(state: AppState<'_>, id: String) -> Api<()> {
+    api(state.compact_chat(&id).await)
+}
+
+#[tauri::command]
+async fn transcribe_audio(state: AppState<'_>, audio_base64: String) -> Api<String> {
+    api(state.transcribe_audio(&audio_base64).await)
+}
+
+#[tauri::command]
+async fn install_whisper(state: AppState<'_>, model: String) -> Api<()> {
+    api(state.install_whisper(&model).await)
+}
+
+#[tauri::command]
+fn uninstall_whisper(state: AppState<'_>) -> Api<()> {
+    api(state.uninstall_whisper())
+}
+
+#[tauri::command]
 fn agent_decide(state: AppState<'_>, id: String, decision: agent::Decision) -> Api<()> {
     api(state.agent_access.decide(&id, decision))
 }
@@ -344,6 +381,13 @@ fn main() {
                     search_app.prepare_search().await;
                 });
             }
+            // Auto-download whisper.cpp if not installed
+            if !whisper::is_installed(&app.root) {
+                let whisper_app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = whisper_app.install_whisper(whisper::DEFAULT_MODEL).await;
+                });
+            }
             if preferences.autoload {
                 if let Some(id) = preferences.default_model {
                     tauri::async_runtime::spawn(async move {
@@ -364,8 +408,11 @@ fn main() {
             save_settings,
             change_storage,
             setup_runtime,
+            update_runtime,
+            check_runtime_update,
             start_download,
             control_download,
+            download_mmproj,
             import_model,
             check_model_memory,
             save_model_preferences,
@@ -384,6 +431,10 @@ fn main() {
             chat,
             stop_chat,
             chat_context,
+            compact_chat,
+            transcribe_audio,
+            install_whisper,
+            uninstall_whisper,
             agent_decide,
             clear_agent_permissions,
             diagnostic_logs

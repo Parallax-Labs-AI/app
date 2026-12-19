@@ -1,8 +1,72 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
-import { FolderOpen, MessageSquare } from 'lucide-react'
+import { FolderOpen, MessageSquare, Search, Plus, X, Check } from 'lucide-react'
 import { Modal } from './ui'
 import { errorText, type AgentApproval, type AgentDecision, type Project, type ProjectConversation } from './types'
+
+export function ProjectPicker({ projects, current, onSelect, onNew, onClear, onClose }: {
+  projects: ProjectConversation[]
+  current: Project | null
+  onSelect: (project: Project) => void
+  onNew: () => void
+  onClear: () => void
+  onClose: () => void
+}) {
+  const [query, setQuery] = useState('')
+  const root = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { input.current?.focus() }, [])
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) onClose()
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [onClose])
+
+  // Get unique projects from conversations
+  const uniqueProjects = new Map<string, Project>()
+  for (const entry of projects) {
+    if (!uniqueProjects.has(entry.project.path)) {
+      uniqueProjects.set(entry.project.path, entry.project)
+    }
+  }
+  const q = query.trim().toLowerCase()
+  const filtered = [...uniqueProjects.values()].filter(p =>
+    !q || `${p.name} ${p.path}`.toLowerCase().includes(q)
+  )
+
+  return <div className="project-picker" ref={root}>
+    <div className="project-picker-search">
+      <Search size={15} />
+      <input ref={input} value={query} onChange={e => setQuery(e.target.value)}
+        placeholder="Search projects" aria-label="Search projects" />
+      {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search"><X size={13} /></button>}
+    </div>
+    <ul className="project-picker-list" role="listbox">
+      {filtered.map(p => <li key={p.path}>
+        <button type="button" role="option" aria-selected={current?.path === p.path}
+          className={current?.path === p.path ? 'selected' : ''}
+          onClick={() => { onSelect(p); onClose() }}>
+          <FolderOpen size={16} />
+          <span>{p.name}</span>
+          {current?.path === p.path && <Check size={14} />}
+        </button>
+      </li>)}
+      {!filtered.length && <li className="project-picker-empty">No matching projects.</li>}
+    </ul>
+    <div className="project-picker-actions">
+      <button type="button" className="project-picker-new" onClick={() => { onClose(); onNew() }}>
+        <Plus size={15} /> New project
+      </button>
+      <button type="button" className="project-picker-clear" onClick={() => { onClear(); onClose() }}>
+        <X size={15} /> Don't work in a project
+        {!current && <Check size={14} />}
+      </button>
+    </div>
+  </div>
+}
 
 export function ProjectList({ entries, filter, selected, busy, open }: {
   entries: ProjectConversation[]
@@ -94,12 +158,22 @@ export function ApprovalDialog({ request, decide }: { request: AgentApproval; de
   </Modal>
 }
 
-export function ContextWheel({ used, total }: { used: number | null; total: number }) {
+export function ContextWheel({ used, total, onCompact, compacting }: { used: number | null; total: number; onCompact?: () => void; compacting?: boolean }) {
+  const [open, setOpen] = useState(false)
   const ratio = used === null ? 0 : used / total
   const percentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(ratio)
   const detail = used === null ? 'Context usage unavailable' : `${percentage} used · ${used.toLocaleString()}/${total.toLocaleString()} tokens`
-  return <span className="context-wheel" tabIndex={0} aria-label={detail}>
-    <span className="context-track" style={{ background: `conic-gradient(var(--context-blue) ${Math.min(100, ratio * 100)}%, var(--context-gray) 0)` }} aria-hidden="true" />
-    <span className="context-tooltip" aria-hidden="true">{detail}</span>
+  return <span className="context-wheel-wrap"
+    onMouseEnter={() => onCompact && setOpen(true)}
+    onMouseLeave={() => setOpen(false)}>
+    <span className="context-wheel" tabIndex={0} aria-label={detail}>
+      <span className="context-track" style={{ background: `conic-gradient(var(--context-blue) ${Math.min(100, ratio * 100)}%, var(--context-gray) 0)` }} aria-hidden="true" />
+    </span>
+    {open && <div className="context-popout">
+      <div className="context-popout-detail">{detail}</div>
+      {onCompact && <button type="button" className="context-popout-compact" disabled={compacting} onClick={() => { setOpen(false); onCompact() }}>
+        {compacting ? 'Compacting…' : 'Compact chat'}
+      </button>}
+    </div>}
   </span>
 }

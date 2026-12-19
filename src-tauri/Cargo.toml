@@ -1,6 +1,6 @@
 [package]
 name = "parallax-app"
-version = "0.6.0"
+version = "0.7.3"
 edition = "2021"
 build = "build.rs"
 
@@ -10,13 +10,15 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow = "1"
 ash = { version = "0.38", default-features = false, features = ["loaded"] }
+base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 cap-std = "=4.0.3"
 flate2 = "1"
 fs2 = "0.4"
 futures-util = "0.3"
 quick-xml = { version = "0.42", features = ["serialize"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "blocking"] }
 rusqlite = { version = "0.38", features = ["bundled"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }

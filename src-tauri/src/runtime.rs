@@ -21,6 +21,28 @@ pub struct Manifest {
     pub targets: Vec<Target>,
 }
 
+/// GitHub API release info
+#[derive(Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    prerelease: bool,
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(Deserialize)]
+struct GithubAsset {
+    name: String,
+    size: u64,
+    browser_download_url: String,
+}
+
+/// A dynamically-fetched asset for download
+pub struct DynamicAsset {
+    pub name: String,
+    pub size: u64,
+    pub url: String,
+}
+
 #[derive(Deserialize)]
 pub struct Target {
     os: String,
@@ -38,7 +60,7 @@ struct Asset {
 
 #[derive(Serialize)]
 pub struct RuntimeInfo {
-    pub release: &'static str,
+    pub release: String,
     pub suggested: Option<String>,
     pub installed: Vec<String>,
     pub previous: Vec<String>,
@@ -49,6 +71,114 @@ pub fn manifest() -> &'static Manifest {
     MANIFEST.get_or_init(|| {
         serde_json::from_str(include_str!("../data/runtime.json"))
             .expect("valid bundled runtime manifest")
+    })
+}
+
+/// Fetch the latest llama.cpp release from GitHub (includes pre-releases).
+/// Returns the tag name and the list of assets.
+pub async fn fetch_latest_release(client: &Client) -> Result<(String, Vec<GithubAsset>)> {
+    let releases: Vec<GithubRelease> = client
+        .get("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10")
+        .header("User-Agent", "parallax-app")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    // Find the newest release by tag name (including pre-releases)
+    let latest = releases
+        .into_iter()
+        .max_by(|a, b| {
+            let na = a.tag_name.trim_start_matches('b').parse::<u32>().unwrap_or(0);
+            let nb = b.tag_name.trim_start_matches('b').parse::<u32>().unwrap_or(0);
+            na.cmp(&nb)
+        })
+        .context("No releases found on GitHub.")?;
+    Ok((latest.tag_name, latest.assets))
+}
+
+/// Find the download asset for the given OS/arch from a release's assets.
+/// Prefers the full runtime zip over CUDA-runtime-only zips.
+pub fn find_asset_for_target<'a>(
+    assets: &'a [GithubAsset],
+    os: &str,
+    arch: &str,
+    backend: &str,
+) -> Option<&'a GithubAsset> {
+    let os_lower = os.to_lowercase();
+    let arch_lower = arch.to_lowercase();
+    let backend_lower = backend.to_lowercase();
+
+    // First, find the full runtime zip (contains "llama-bin" but not "cudart")
+    let full_runtime = assets.iter().find(|a| {
+        let name = a.name.to_lowercase();
+        let os_match = match os_lower.as_str() {
+            "windows" => name.contains("win"),
+            "macos" => name.contains("macos") || name.contains("darwin"),
+            "linux" => name.contains("linux") || name.contains("ubuntu"),
+            _ => false,
+        };
+        let arch_match = match arch_lower.as_str() {
+            "x86_64" | "x64" => name.contains("x64") || name.contains("x86_64") || name.contains("amd64"),
+            "aarch64" | "arm64" => name.contains("arm64") || name.contains("aarch64"),
+            _ => false,
+        };
+        let backend_match = match backend_lower.as_str() {
+            "cuda" => name.contains("cuda"),
+            "vulkan" => name.contains("vulkan"),
+            "metal" => name.contains("metal"),
+            "cpu" => name.contains("cpu") || !name.contains("cuda") && !name.contains("vulkan") && !name.contains("metal"),
+            _ => true,
+        };
+        os_match && arch_match && backend_match
+            && name.contains("llama-bin")
+            && !name.contains("cudart")
+            && (name.ends_with(".zip") || name.ends_with(".tar.gz") || name.ends_with(".tar.bz2"))
+    });
+
+    full_runtime.or_else(|| {
+        // Fallback: any non-cudart zip matching OS/arch AND backend
+        assets.iter().find(|a| {
+            let name = a.name.to_lowercase();
+            let os_match = match os_lower.as_str() {
+                "windows" => name.contains("win"),
+                "macos" => name.contains("macos") || name.contains("darwin"),
+                "linux" => name.contains("linux") || name.contains("ubuntu"),
+                _ => false,
+            };
+            let arch_match = match arch_lower.as_str() {
+                "x86_64" | "x64" => name.contains("x64") || name.contains("x86_64") || name.contains("amd64"),
+                "aarch64" | "arm64" => name.contains("arm64") || name.contains("aarch64"),
+                _ => false,
+            };
+            let backend_match = match backend_lower.as_str() {
+                "cuda" => name.contains("cuda"),
+                "vulkan" => name.contains("vulkan"),
+                "metal" => name.contains("metal"),
+                "cpu" => name.contains("cpu") || !name.contains("cuda") && !name.contains("vulkan") && !name.contains("metal"),
+                _ => true,
+            };
+            os_match && arch_match && backend_match && !name.contains("cudart")
+                && (name.ends_with(".zip") || name.ends_with(".tar.gz") || name.ends_with(".tar.bz2"))
+        })
+    })
+}
+
+/// Find the CUDA runtime zip for Windows CUDA builds.
+/// Returns the cudart zip asset if one exists.
+pub fn find_cudart_asset<'a>(assets: &'a [GithubAsset], os: &str, arch: &str) -> Option<&'a GithubAsset> {
+    if os.to_lowercase() != "windows" {
+        return None;
+    }
+    let arch_lower = arch.to_lowercase();
+    assets.iter().find(|a| {
+        let name = a.name.to_lowercase();
+        let arch_match = match arch_lower.as_str() {
+            "x86_64" | "x64" => name.contains("x64") || name.contains("x86_64") || name.contains("amd64"),
+            "aarch64" | "arm64" => name.contains("arm64") || name.contains("aarch64"),
+            _ => false,
+        };
+        arch_match && name.contains("cudart") && name.ends_with(".zip")
     })
 }
 
@@ -127,8 +257,22 @@ pub fn info(root: &Path, hardware: &Hardware, preference: &str) -> RuntimeInfo {
         })
         .collect::<Vec<_>>();
     previous.sort();
+    // Find the newest installed version
+    let installed_release = std::fs::read_dir(root)
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| name.starts_with('b'))
+        .max_by(|a, b| {
+            let na = a.trim_start_matches('b').parse::<u32>().unwrap_or(0);
+            let nb = b.trim_start_matches('b').parse::<u32>().unwrap_or(0);
+            na.cmp(&nb)
+        })
+        .unwrap_or_else(|| manifest().release.clone());
     RuntimeInfo {
-        release: &manifest().release,
+        release: installed_release,
         suggested: choices.first().map(|(_, name)| name.to_string()),
         installed,
         previous,
@@ -140,20 +284,31 @@ fn directory(root: &Path, target: &Target) -> PathBuf {
 }
 
 pub fn executable(root: &Path, target: &Target) -> Option<PathBuf> {
-    let dir = directory(root, target);
-    let exe = dir.join(if target.os == "windows" {
-        "llama-server.exe"
-    } else {
-        "llama-server"
-    });
-    if dir.join(".verified").is_file()
-        && fs::symlink_metadata(&exe).is_ok_and(|m| m.is_file())
-        && profiler(&exe).is_file()
-    {
-        Some(exe)
-    } else {
-        None
+    // Search all version directories for the executable, newest first
+    let runtime_root = root;
+    let mut versions: Vec<String> = fs::read_dir(runtime_root)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| name.starts_with('b'))
+        .collect();
+    versions.sort_by(|a, b| b.cmp(a)); // Newest first (descending)
+
+    for version in versions {
+        let dir = runtime_root.join(version).join(&target.backend);
+        let exe = dir.join(if target.os == "windows" {
+            "llama-server.exe"
+        } else {
+            "llama-server"
+        });
+        if dir.join(".verified").is_file()
+            && fs::symlink_metadata(&exe).is_ok_and(|m| m.is_file())
+            && profiler(&exe).is_file()
+        {
+            return Some(exe);
+        }
     }
+    None
 }
 
 pub fn profiler(server: &Path) -> PathBuf {
@@ -254,6 +409,203 @@ pub async fn install(
     let _ = fs::remove_dir_all(&backup);
     let _ = fs::remove_dir_all(&cache);
     executable(root, target).context("Verified runtime could not be opened.")
+}
+
+/// Dynamically download and install the latest llama.cpp release from GitHub.
+/// Finds the correct asset for the current OS/arch and installs it.
+pub async fn install_dynamic(
+    client: &Client,
+    root: &Path,
+    hardware: &Hardware,
+    backend: &str,
+    cancel: &CancellationToken,
+    report: impl Fn(Progress) + Send,
+) -> Result<PathBuf> {
+    // Fetch the latest release from GitHub
+    let (tag, assets) = fetch_latest_release(client).await?;
+    let version = tag.trim_start_matches('b').to_string();
+    let version_dir = format!("b{}", version);
+
+    // Find the target info from the bundled manifest for this OS/arch/backend
+    let target = manifest()
+        .targets
+        .iter()
+        .find(|t| {
+            t.os == hardware.os
+                && t.arch == hardware.arch
+                && t.backend == backend
+        })
+        .context("No target found for this hardware/backend.")?;
+
+    // Find the matching asset in the GitHub release
+    let asset = find_asset_for_target(&assets, &target.os, &target.arch, backend)
+        .context(format!("No asset found for {} {} {} in release {}.", target.os, target.arch, backend, tag))?;
+
+    // For Windows CUDA, also find the cudart zip to merge DLLs
+    let cudart_asset = if target.os == "windows" && backend == "cuda" {
+        find_cudart_asset(&assets, &target.os, &target.arch)
+    } else {
+        None
+    };
+
+    let destination = root.join(&version_dir).join(backend);
+    let parent = destination.parent().context("Missing runtime directory")?;
+    fs::create_dir_all(&parent)?;
+
+    // Check if already installed
+    let exe_name = if target.os == "windows" { "llama-server.exe" } else { "llama-server" };
+    let exe_path = destination.join(exe_name);
+    if exe_path.is_file() && destination.join(".verified").is_file() {
+        return Ok(exe_path);
+    }
+
+    // Download the asset
+    let cache = parent.join(format!("{}.downloads", version_dir));
+    fs::create_dir_all(&cache)?;
+    let archive_path = cache.join(&asset.name);
+    report(Progress::phase("downloading", 0, asset.size));
+
+    let response = client
+        .get(&asset.browser_download_url)
+        .send()
+        .await?
+        .error_for_status()?;
+    let mut file = fs::File::create(&archive_path)?;
+    let mut downloaded = 0u64;
+    let mut stream = response.bytes_stream();
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    let mut tokio_file = tokio::fs::File::from_std(file);
+    while let Some(chunk) = stream.next().await {
+        ensure!(!cancel.is_cancelled(), "Download stopped.");
+        let chunk = chunk?;
+        tokio_file.write_all(&chunk).await?;
+        downloaded += chunk.len() as u64;
+        report(Progress {
+            phase: "downloading",
+            bytes: downloaded,
+            total: asset.size,
+            speed: None,
+            eta: None,
+        });
+    }
+    drop(tokio_file);
+
+    // Extract
+    report(Progress::phase("extracting", asset.size, asset.size));
+    let files_dir = cache.join("files");
+    if files_dir.exists() {
+        fs::remove_dir_all(&files_dir)?;
+    }
+    fs::create_dir_all(&files_dir)?;
+
+    let file = fs::File::open(&archive_path)?;
+    if asset.name.ends_with(".zip") {
+        let mut archive = zip::ZipArchive::new(file)?;
+        archive.extract(&files_dir)?;
+    } else if asset.name.ends_with(".tar.gz") || asset.name.ends_with(".tgz") {
+        let tar = flate2::read::GzDecoder::new(file);
+        let mut archive = tar::Archive::new(tar);
+        archive.unpack(&files_dir)?;
+    } else {
+        bail!("Unsupported archive format: {}", asset.name);
+    }
+
+    // Find the executable in the extracted files
+    let mut found_exe = None;
+    for entry in walkdir_simple(&files_dir)? {
+        if entry.file_name() == Some(std::ffi::OsStr::new(exe_name)) {
+            found_exe = Some(entry);
+            break;
+        }
+    }
+    let exe = found_exe.context("llama-server not found in extracted archive.")?;
+
+    // For Windows CUDA, also download and extract the cudart zip to get CUDA runtime DLLs
+    if let Some(cudart) = cudart_asset {
+        report(Progress::phase("downloading_cudart", 0, cudart.size));
+        let cudart_path = cache.join(&cudart.name);
+        let response = client
+            .get(&cudart.browser_download_url)
+            .send()
+            .await?
+            .error_for_status()?;
+        let mut tokio_file = tokio::fs::File::create(&cudart_path).await?;
+        let mut stream = response.bytes_stream();
+        use tokio::io::AsyncWriteExt;
+        let mut cudart_downloaded = 0u64;
+        while let Some(chunk) = stream.next().await {
+            ensure!(!cancel.is_cancelled(), "Download stopped.");
+            let chunk = chunk?;
+            tokio_file.write_all(&chunk).await?;
+            cudart_downloaded += chunk.len() as u64;
+            report(Progress {
+                phase: "downloading_cudart",
+                bytes: cudart_downloaded,
+                total: cudart.size,
+                speed: None,
+                eta: None,
+            });
+        }
+        drop(tokio_file);
+
+        // Extract cudart zip into the same files directory
+        let cudart_files_dir = cache.join("cudart_files");
+        if cudart_files_dir.exists() {
+            fs::remove_dir_all(&cudart_files_dir)?;
+        }
+        fs::create_dir_all(&cudart_files_dir)?;
+        let cudart_file = fs::File::open(&cudart_path)?;
+        let mut cudart_archive = zip::ZipArchive::new(cudart_file)?;
+        cudart_archive.extract(&cudart_files_dir)?;
+
+        // Copy all cudart DLLs into the main files directory
+        for entry in walkdir_simple(&cudart_files_dir)? {
+            if let Some(file_name) = entry.file_name() {
+                let dest = files_dir.join(file_name);
+                fs::copy(&entry, &dest)?;
+            }
+        }
+        let _ = fs::remove_dir_all(&cudart_files_dir);
+        let _ = fs::remove_file(&cudart_path);
+    }
+
+    // Move to destination
+    if destination.exists() {
+        fs::remove_dir_all(&destination)?;
+    }
+    fs::create_dir_all(&destination)?;
+    // Copy all extracted files
+    for entry in walkdir_simple(&files_dir)? {
+        let relative = entry.strip_prefix(&files_dir)?;
+        let dest_path = destination.join(relative);
+        if let Some(parent) = dest_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&entry, &dest_path)?;
+    }
+    fs::write(destination.join(".verified"), &version_dir)?;
+
+    // Clean up
+    let _ = fs::remove_dir_all(&cache);
+
+    Ok(destination.join(exe_name))
+}
+
+fn walkdir_simple(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut result = Vec::new();
+    if dir.is_dir() {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.is_dir() {
+                result.extend(walkdir_simple(&path)?);
+            } else {
+                result.push(path);
+            }
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(windows)]
@@ -491,7 +843,14 @@ mod tests {
 
     #[test]
     fn archive_rejects_traversal_and_escaping_links() {
-        for path in ["../../escape", "/tmp/escape", "C:/escape", "folder\\escape"] {
+        // On Windows a backslash is a native separator, so "folder\\escape" parses
+        // into two confined components and the character check passes by design.
+        let paths: &[&str] = if cfg!(windows) {
+            &["../../escape", "/tmp/escape", "C:/escape"]
+        } else {
+            &["../../escape", "/tmp/escape", "C:/escape", "folder\\escape"]
+        };
+        for path in paths {
             assert!(safe_path(Path::new(path)).is_err(), "{path}");
         }
         let tmp = tempfile::tempdir().unwrap();

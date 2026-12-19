@@ -14,8 +14,10 @@ export interface Settings {
   theme: 'dark' | 'light' | 'system'
   reducedMotion: boolean
   chatTextSize: 'small' | 'medium' | 'large'
-  accent: 'blue' | 'violet' | 'teal' | 'custom'
+  accent: 'blue' | 'violet' | 'teal' | 'pink' | 'orange' | 'green' | 'custom'
   customAccent: string
+  cornerRadius: 'subtle' | 'mild' | 'rounded' | 'pill'
+  backgroundStyle: 'solid' | 'gradient' | 'aurora'
   defaultModel: string | null
   autoload: boolean
   modelDirectory: string | null
@@ -48,8 +50,9 @@ export interface Model {
   context: number | null
   imported: boolean
   availableOnDisk: boolean
+  mmprojPath?: string
 }
-export interface Variant { file: string; quantization: string; bytes: number; sha256: string }
+export interface Variant { file: string; quantization: string; bytes: number; sha256: string; revision?: string }
 export interface CatalogModel {
   id: string
   name: string
@@ -60,6 +63,9 @@ export interface CatalogModel {
   license: string | null
   status: 'available' | 'coming_soon' | 'incompatible' | 'unavailable'
   reason: string
+  deprecationDate?: string
+  systemPrompt?: string
+  mmproj?: Variant
   variants: Variant[]
 }
 export interface Progress {
@@ -86,6 +92,7 @@ export interface Snapshot {
   dataDirectory: string
   modelDirectory: string
   importing: Progress | null
+  whisper: { binaryInstalled: boolean; modelInstalled: boolean; modelName: string; binaryPath: string }
 }
 export interface ModelPreferences {
   contextMode: 'recommended' | 'most' | 'custom'
@@ -123,14 +130,14 @@ export interface SquadronWorker {
   query: string | null
   outcome: { status: 'complete' | 'failed' | 'stopped'; report: string } | null
 }
-export interface Message { id: number; role: 'user' | 'assistant'; content: string; reasoning: string; search_failed: boolean; squadron?: SquadronWorker[][] }
+export interface Message { id: number; role: 'user' | 'assistant'; content: string; reasoning: string; search_failed: boolean; squadron?: SquadronWorker[][]; images?: string[] }
 export interface ProjectConversation { project: Project; conversation: Conversation }
 export interface Project { name: string; path: string }
 export type ChatMode = 'chat' | 'agent'
 export type AgentDecision = 'deny' | 'once' | 'kind' | 'session'
 export interface AgentApproval { id: string; project: string; action: string; path: string; content: string | null; remember: boolean; session?: boolean; command: string | null }
 export interface Thread { conversation: Conversation; messages: Message[]; project: Project | null }
-export type Turn = { type: 'send'; content: string } | { type: 'edit'; message: number; content: string } | { type: 'regenerate' }
+export type Turn = { type: 'send'; content: string; images?: string[] } | { type: 'edit'; message: number; content: string } | { type: 'regenerate' }
 export type SearchStatus = 'searching' | 'done' | 'failed'
 export type ChatEvent = { type: 'started'; message: number } | { type: 'delta' | 'reasoning'; text: string } | { type: 'search_status'; status: SearchStatus } | { type: 'tool_notice'; text: string } | { type: 'squadron_activity'; index: number; workers: SquadronWorker[] } | { type: 'agent_approval'; request: AgentApproval }
 export type Page = 'chat' | 'settings' | 'setup'

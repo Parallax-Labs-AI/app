@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronDown, Cpu, Database, Gauge, MessageSquare, Monitor, RotateCcw, ShieldCheck, Users, Wrench } from 'lucide-react'
+import { Cpu, Database, Gauge, LoaderCircle, MessageSquare, Monitor, RotateCcw, ShieldCheck, Users, Wrench, Settings2, Boxes, Terminal, HardDrive, Info } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import { backendName, bytes, errorText, type Conversation, type ModelPreferences, type Settings, type Snapshot } from './types'
 import { About } from './About'
@@ -7,6 +7,18 @@ import { AgentTools } from './ToolSettings'
 import { Choice } from './Choice'
 import { ModelPreferencesForm } from './ModelOptions'
 import { ErrorBanner, ProgressView } from './ui'
+
+type SettingsTab = 'general' | 'advanced' | 'models' | 'agent' | 'runtime' | 'data' | 'about'
+
+const TABS: { id: SettingsTab; label: string; icon: typeof Settings2 }[] = [
+  { id: 'general', label: 'General', icon: Settings2 },
+  { id: 'models', label: 'Models', icon: Boxes },
+  { id: 'agent', label: 'Mechanic', icon: Terminal },
+  { id: 'runtime', label: 'Runtime', icon: Wrench },
+  { id: 'data', label: 'Data', icon: HardDrive },
+  { id: 'advanced', label: 'Advanced', icon: Cpu },
+  { id: 'about', label: 'About', icon: Info },
+]
 
 interface Props {
   snapshot: Snapshot
@@ -25,13 +37,16 @@ interface Props {
   busy: boolean
   conversation?: Conversation
   saveConversationPrompt: (prompt: string) => Promise<boolean>
+  runtimeUpdateAvailable?: string | null
+  onUpdateComplete?: () => void
 }
 
 function SettingsRow({ label, detail, children }: { label: string; detail?: string; children: ReactNode }) {
   return <div className="setting-row"><div><strong>{label}</strong>{detail && <p>{detail}</p>}</div><div className="setting-control">{children}</div></div>
 }
 
-export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, exportHistory, eraseHistory, clearAgentPermissions, models, saveSquadron, saveContext, measureContext, repair, retry, busy, conversation, saveConversationPrompt }: Props) {
+export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, exportHistory, eraseHistory, clearAgentPermissions, models, saveSquadron, saveContext, measureContext, repair, retry, busy, conversation, saveConversationPrompt, runtimeUpdateAvailable, onUpdateComplete }: Props) {
+  const [tab, setTab] = useState<SettingsTab>('general')
   const [settings, setSettings] = useState(snapshot.settings)
   const [accentHex, setAccentHex] = useState(snapshot.settings.customAccent)
   const validAccent = /^#[0-9a-f]{6}$/i.test(accentHex)
@@ -40,6 +55,8 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
   const [logs, setLogs] = useState<string[] | null>(null)
   const [logError, setLogError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [whisperInstalling, setWhisperInstalling] = useState(false)
+  const [whisperError, setWhisperError] = useState('')
   const generalSettings = {
     ...settings,
     modelDirectory: snapshot.settings.modelDirectory,
@@ -57,24 +74,68 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
     try { setLogs(await invoke<string[]>('diagnostic_logs')); setLogError('') }
     catch (error) { setLogError(errorText(error)) }
   }
+
   return <div className="settings page-content">
     <div className="page-heading"><h1>Settings</h1></div>
-    {updatePanel}
-    <section className="settings-group">
-      <h2><ShieldCheck size={19} /> Agent permissions</h2>
-      <SettingsRow label="Remembered approvals" detail="Clear remembered workspace permissions and Squadron session approval. Edits, moves, deletions, and custom commands always ask.">
-        <button type="button" className="button secondary" disabled={busy} onClick={clearAgentPermissions}>Clear approvals</button>
-      </SettingsRow>
-    </section>
-    <AgentTools programs={snapshot.settings.agentCommands} autoRead={snapshot.settings.agentAutoRead} autoCreate={snapshot.settings.agentAutoCreate} busy={busy}
-      savePrograms={agentCommands => save({ ...snapshot.settings, agentCommands })}
-      setAutoRead={agentAutoRead => save({ ...snapshot.settings, agentAutoRead })}
-      setAutoCreate={agentAutoCreate => save({ ...snapshot.settings, agentAutoCreate })} />
-    <SquadronSettings key={`${snapshot.settings.squadronEnabled}-${snapshot.settings.squadronMaxSlots}-${snapshot.settings.squadronPreferWorkers}`} snapshot={snapshot} busy={busy} save={saveSquadron} />
-    {models}
-    <ContextSettings snapshot={snapshot} busy={busy} save={saveContext} measure={measureContext} />
-    <ConversationPrompt key={conversation?.id} conversation={conversation} busy={busy} save={saveConversationPrompt} />
-    <form onSubmit={async event => {
+    <nav className="settings-tabs" role="tablist" aria-label="Settings sections">
+      {TABS.map(({ id, label, icon: Icon }) => <button key={id} type="button" role="tab" aria-selected={tab === id}
+        className={tab === id ? 'active' : ''} onClick={() => setTab(id)}><Icon size={16} />{label}
+        {id === 'runtime' && runtimeUpdateAvailable && <span className="tab-badge">1</span>}</button>)}
+    </nav>
+
+    {tab === 'general' && <>
+      {updatePanel}
+      <form onSubmit={async event => {
+        event.preventDefault()
+        setSaving(true)
+        if (settings.accent !== 'custom' || validAccent) await save(generalSettings)
+        setSaving(false)
+      }}>
+        <section className="settings-group">
+          <h2><Monitor size={19} /> General</h2>
+          <SettingsRow label="Appearance"><Choice label="Appearance" value={settings.theme} options={[
+            { value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'System' },
+          ]} onChange={value => field('theme', value)} /></SettingsRow>
+          <SettingsRow label="Accent color"><Choice label="Accent color" value={settings.accent} options={[
+            { value: 'blue', label: 'Blue' }, { value: 'violet', label: 'Violet' }, { value: 'teal', label: 'Teal' },
+            { value: 'pink', label: 'Pink' }, { value: 'orange', label: 'Orange' }, { value: 'green', label: 'Green' },
+            { value: 'custom', label: 'Custom' },
+          ]} onChange={value => field('accent', value)} /></SettingsRow>
+          {settings.accent === 'custom' && <SettingsRow label="Custom accent">
+            <div className="accent-picker">
+              <input type="color" aria-label="Pick a custom accent color" value={settings.customAccent} onChange={event => {
+                setAccentHex(event.target.value)
+                field('customAccent', event.target.value)
+              }} />
+              <input type="text" aria-label="Custom accent hex color" aria-invalid={!validAccent} maxLength={7} value={accentHex}
+                onChange={event => {
+                  const value = event.target.value
+                  setAccentHex(value)
+                  if (/^#[0-9a-f]{6}$/i.test(value)) field('customAccent', value)
+                }} />
+            </div>
+          </SettingsRow>}
+          <SettingsRow label="Corner radius"><Choice label="Corner radius" value={settings.cornerRadius} options={[
+            { value: 'subtle', label: 'Subtle' }, { value: 'mild', label: 'Mild' },
+            { value: 'rounded', label: 'Rounded' }, { value: 'pill', label: 'Pill' },
+          ]} onChange={value => field('cornerRadius', value)} /></SettingsRow>
+          <SettingsRow label="Background" detail="App background style."><Choice label="Background style" value={settings.backgroundStyle} options={[
+            { value: 'solid', label: 'Solid' }, { value: 'gradient', label: 'Gradient' }, { value: 'aurora', label: 'Aurora' },
+          ]} onChange={value => field('backgroundStyle', value)} /></SettingsRow>
+          <SettingsRow label="Chat text size"><Choice label="Chat text size" value={settings.chatTextSize} options={[
+            { value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' },
+          ]} onChange={value => field('chatTextSize', value)} /></SettingsRow>
+          <SettingsRow label="Reduce motion"><input type="checkbox" className="switch" aria-label="Reduce motion" checked={settings.reducedMotion} onChange={event => field('reducedMotion', event.target.checked)} /></SettingsRow>
+          <SettingsRow label="Default model"><Choice label="Default model" value={settings.defaultModel ?? ''} options={[
+            { value: '', label: 'None' }, ...snapshot.models.map(model => ({ value: model.id, label: model.name, detail: model.quantization ?? undefined })),
+          ]} onChange={value => field('defaultModel', value || null)} /></SettingsRow>
+          <SettingsRow label="Load default model on startup" detail="Automatically start the local server when Parallax opens."><input type="checkbox" className="switch" aria-label="Load default model on startup" checked={settings.autoload} onChange={event => field('autoload', event.target.checked)} /></SettingsRow>
+        </section>
+        <div className="settings-save"><button className="button primary" disabled={!dirty || saving || (settings.accent === 'custom' && !validAccent)}>{saving ? 'Saving…' : 'Save changes'}</button></div>
+      </form>
+    </>}
+
+    {tab === 'advanced' && <form onSubmit={async event => {
       event.preventDefault()
       setSaving(true)
       if (settings.accent !== 'custom' || validAccent) await save(generalSettings)
@@ -89,38 +150,7 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
         <p className="settings-note">Saved changes apply when a conversation is created.</p>
       </section>
       <section className="settings-group">
-        <h2><Monitor size={19} /> General</h2>
-        <SettingsRow label="Appearance"><Choice label="Appearance" value={settings.theme} options={[
-          { value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'System' },
-        ]} onChange={value => field('theme', value)} /></SettingsRow>
-        <SettingsRow label="Accent color"><Choice label="Accent color" value={settings.accent} options={[
-          { value: 'blue', label: 'Blue' }, { value: 'violet', label: 'Violet' }, { value: 'teal', label: 'Teal' }, { value: 'custom', label: 'Custom' },
-        ]} onChange={value => field('accent', value)} /></SettingsRow>
-        {settings.accent === 'custom' && <SettingsRow label="Custom accent">
-          <div className="accent-picker">
-            <input type="color" aria-label="Pick a custom accent color" value={settings.customAccent} onChange={event => {
-              setAccentHex(event.target.value)
-              field('customAccent', event.target.value)
-            }} />
-            <input type="text" aria-label="Custom accent hex color" aria-invalid={!validAccent} maxLength={7} value={accentHex}
-              onChange={event => {
-                const value = event.target.value
-                setAccentHex(value)
-                if (/^#[0-9a-f]{6}$/i.test(value)) field('customAccent', value)
-              }} />
-          </div>
-        </SettingsRow>}
-        <SettingsRow label="Chat text size"><Choice label="Chat text size" value={settings.chatTextSize} options={[
-          { value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' },
-        ]} onChange={value => field('chatTextSize', value)} /></SettingsRow>
-        <SettingsRow label="Reduce motion"><input type="checkbox" className="switch" aria-label="Reduce motion" checked={settings.reducedMotion} onChange={event => field('reducedMotion', event.target.checked)} /></SettingsRow>
-        <SettingsRow label="Default model"><Choice label="Default model" value={settings.defaultModel ?? ''} options={[
-          { value: '', label: 'None' }, ...snapshot.models.map(model => ({ value: model.id, label: model.name, detail: model.quantization ?? undefined })),
-        ]} onChange={value => field('defaultModel', value || null)} /></SettingsRow>
-        <SettingsRow label="Load default model on startup" detail="Automatically start the local server when Parallax opens."><input type="checkbox" className="switch" aria-label="Load default model on startup" checked={settings.autoload} onChange={event => field('autoload', event.target.checked)} /></SettingsRow>
-      </section>
-      <details className="settings-group advanced">
-        <summary><Cpu size={19} /> Advanced inference <ChevronDown size={16} /></summary>
+        <h2><Cpu size={19} /> Inference</h2>
         <p className="settings-note">Reload the model to apply acceleration changes.</p>
         <SettingsRow label="Acceleration" detail="Automatic selects a compatible backend and can fall back to CPU.">
           <Choice label="Acceleration" value={settings.acceleration} options={[
@@ -138,10 +168,31 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
           <input aria-label="GPU layers" type="number" min={0} max={256} placeholder="Auto" value={settings.gpuLayers ?? ''} onChange={event => field('gpuLayers', event.target.value === '' ? null : Number(event.target.value))} />
         </SettingsRow>
         <button type="button" className="button ghost reset-button" onClick={() => setSettings(current => ({ ...current, acceleration: 'auto', maxTokens: 1024, temperature: 0.7, topP: 0.95, topK: 40, gpuLayers: null }))}><RotateCcw size={15} /> Reset inference defaults</button>
-      </details>
+      </section>
       <div className="settings-save"><button className="button primary" disabled={!dirty || saving || (settings.accent === 'custom' && !validAccent)}>{saving ? 'Saving…' : 'Save changes'}</button></div>
-    </form>
-    <section className="settings-group">
+    </form>}
+
+    {tab === 'models' && <>
+      {models}
+      <ContextSettings snapshot={snapshot} busy={busy} save={saveContext} measure={measureContext} />
+    </>}
+
+    {tab === 'agent' && <>
+      <section className="settings-group">
+        <h2><ShieldCheck size={19} /> Mechanic permissions</h2>
+        <SettingsRow label="Remembered approvals" detail="Clear remembered workspace permissions and Squadron session approval. Edits, moves, deletions, and custom commands always ask.">
+          <button type="button" className="button secondary" disabled={busy} onClick={clearAgentPermissions}>Clear approvals</button>
+        </SettingsRow>
+      </section>
+      <AgentTools programs={snapshot.settings.agentCommands} autoRead={snapshot.settings.agentAutoRead} autoCreate={snapshot.settings.agentAutoCreate} busy={busy}
+        savePrograms={agentCommands => save({ ...snapshot.settings, agentCommands })}
+        setAutoRead={agentAutoRead => save({ ...snapshot.settings, agentAutoRead })}
+        setAutoCreate={agentAutoCreate => save({ ...snapshot.settings, agentAutoCreate })} />
+      <SquadronSettings key={`${snapshot.settings.squadronEnabled}-${snapshot.settings.squadronMaxSlots}-${snapshot.settings.squadronPreferWorkers}`} snapshot={snapshot} busy={busy} save={saveSquadron} />
+      <ConversationPrompt key={conversation?.id} conversation={conversation} busy={busy} save={saveConversationPrompt} />
+    </>}
+
+    {tab === 'runtime' && <section className="settings-group">
       <h2><Wrench size={19} /> Runtime</h2>
       <SettingsRow label="Web search"><button type="button" className="button secondary" disabled={busy || checkingSearch} onClick={async () => {
         setCheckingSearch(true)
@@ -151,7 +202,45 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
         finally { setCheckingSearch(false) }
       }}>Test web search</button></SettingsRow>
       {searchTest && <p className="settings-note" role="status">{searchTest}</p>}
-      <SettingsRow label="llama.cpp" detail={snapshot.runtime.installed.length ? snapshot.runtime.installed.map(backendName).join(', ') : snapshot.runtime.previous.length ? `Pinned update available from ${snapshot.runtime.previous.join(', ')}` : 'Runtime not installed'}><span className="value-pill">{snapshot.runtime.release}</span></SettingsRow>
+      <SettingsRow label="llama.cpp" detail={snapshot.runtime.installed.length ? snapshot.runtime.installed.map(backendName).join(', ') : snapshot.runtime.previous.length ? `Pinned update available from ${snapshot.runtime.previous.join(', ')}` : 'Runtime not installed'}>
+        <div className="settings-actions" style={{ margin: 0 }}>
+          <span className="value-pill">{snapshot.runtime.release}</span>
+          {runtimeUpdateAvailable && (
+            <button type="button" className="button secondary" disabled={busy} onClick={async () => {
+              try {
+                await invoke('update_runtime')
+                onUpdateComplete?.()
+              } catch (error) {
+                setWhisperError(errorText(error))
+              }
+            }}>
+              Update to {runtimeUpdateAvailable}
+            </button>
+          )}
+        </div>
+      </SettingsRow>
+      <SettingsRow label="Whisper (STT)" detail={snapshot.whisper.binaryInstalled && snapshot.whisper.modelInstalled ? `Ready · ${snapshot.whisper.modelName} model` : 'Not installed'}>
+        <div className="settings-actions" style={{ margin: 0 }}>
+          {!snapshot.whisper.binaryInstalled || !snapshot.whisper.modelInstalled
+            ? <button type="button" className="button secondary" disabled={busy || whisperInstalling} onClick={async () => {
+                setWhisperInstalling(true)
+                setWhisperError('')
+                try {
+                  await invoke('install_whisper', { model: 'base.en' })
+                } catch (error) {
+                  setWhisperError(errorText(error))
+                } finally {
+                  setWhisperInstalling(false)
+                }
+              }}>
+              {whisperInstalling && <LoaderCircle size={14} className="spin" />}
+              {whisperInstalling ? 'Installing…' : 'Install'}
+            </button>
+            : <button type="button" className="button ghost danger-text" disabled={busy} onClick={() => void invoke('uninstall_whisper')}>Uninstall</button>}
+        </div>
+      </SettingsRow>
+      {whisperInstalling && snapshot.runtimeProgress && <ProgressView progress={snapshot.runtimeProgress} />}
+      {whisperError && <ErrorBanner text={whisperError} onDismiss={() => setWhisperError('')} />}
       <SettingsRow label="Server status" detail={snapshot.server.detail ?? undefined}><span className={`value-pill ${snapshot.server.phase === 'ready' ? 'good' : ''}`}>{snapshot.server.phase === 'ready' ? `Ready · ${backendName(snapshot.server.backend)}` : snapshot.server.phase === 'idle' ? 'Stopped' : snapshot.server.phase === 'error' ? 'Needs attention' : 'Loading model'}</span></SettingsRow>
       <SettingsRow label="Detected hardware" detail={snapshot.hardware.gpu ?? snapshot.hardware.cpu}><span className="value-pill">{snapshot.hardware.memory ? bytes(snapshot.hardware.memory) : 'Memory unavailable'}</span></SettingsRow>
       {snapshot.runtimeProgress && <ProgressView progress={snapshot.runtimeProgress} />}
@@ -163,9 +252,9 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
       {logError && <ErrorBanner text={logError} />}
       {logs && <div className="logs"><pre>{logs.map(line => line.replace(/^\[(\d+)\]/, (_, time: string) => new Date(Number(time) * 1000).toLocaleTimeString())).join('\n') || 'No events in this session.'}</pre>
         <button type="button" className="button ghost" onClick={() => void loadLogs()}>Refresh</button></div>}
-    </section>
-    <section className="settings-group"><h2>About</h2><About slots={snapshot.squadronSlots} /></section>
-    <section className="settings-group">
+    </section>}
+
+    {tab === 'data' && <section className="settings-group">
       <h2><Database size={19} /> Local data</h2>
       <SettingsRow label="Application data folder" detail={snapshot.dataDirectory}><ShieldCheck size={18} className="muted" /></SettingsRow>
       <SettingsRow label="Model storage folder" detail={snapshot.modelDirectory}><button type="button" className="button secondary" onClick={chooseStorage}>Change folder</button></SettingsRow>
@@ -175,7 +264,9 @@ export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, expor
         <button type="button" className="button secondary" onClick={exportHistory}>Export conversations</button>
         <button type="button" className="button ghost danger-text" disabled={busy} onClick={eraseHistory}>Delete conversations</button>
       </div>
-    </section>
+    </section>}
+
+    {tab === 'about' && <section className="settings-group"><h2>About</h2><About slots={snapshot.squadronSlots} /></section>}
   </div>
 }
 

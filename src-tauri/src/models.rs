@@ -255,6 +255,14 @@ pub async fn download(
         }
         fs::rename(part, &destination)?;
     }
+
+    // Download the multimodal projector if the catalog model has one.
+    let mmproj_path = if model.mmproj.is_some() {
+        Some(download_mmproj(client, directory, &model.id, cancel, report).await?)
+    } else {
+        None
+    };
+
     let installed = Installed {
         id: id.into(),
         name: model.name.clone(),
@@ -265,9 +273,71 @@ pub async fn download(
         context: metadata.context.or(model.context),
         imported: false,
         available_on_disk: true,
+        mmproj_path,
     };
     db.register(&installed)?;
     Ok(installed)
+}
+
+/// Download only the multimodal projector (mmproj) for a catalog model.
+/// Returns the path to the downloaded mmproj file.
+pub async fn download_mmproj(
+    client: &Client,
+    directory: &Path,
+    model_id: &str,
+    cancel: &CancellationToken,
+    report: impl Fn(Progress),
+) -> Result<PathBuf> {
+    let model = catalog::catalog()
+        .iter()
+        .find(|m| m.id == model_id)
+        .context("Model not found in catalog.")?;
+    let mmproj = model.mmproj.as_ref().context("Model has no mmproj")?;
+    fs::create_dir_all(directory)?;
+    let revision = mmproj.revision.as_ref()
+        .or(model.revision.as_ref())
+        .context("Missing model revision")?;
+    let dest = directory.join(&mmproj.file);
+    let part = directory.join(format!("{}.part", mmproj.file));
+    let url = format!(
+        "https://huggingface.co/{}/resolve/{}/{}",
+        model.repo, revision, mmproj.file
+    );
+
+    // Check if already downloaded and verified
+    let verifying = if dest.exists() {
+        let path = dest.clone();
+        let token = cancel.clone();
+        let expected_bytes = mmproj.bytes;
+        let expected_sha = mmproj.sha256.clone();
+        tokio::task::spawn_blocking(move || -> Result<bool> {
+            Ok(fs::symlink_metadata(&path)?.is_file()
+                && fs::metadata(&path)?.len() == expected_bytes
+                && transfer::digest(&path, &token)? == expected_sha)
+        })
+        .await??
+    } else {
+        false
+    };
+
+    if !verifying {
+        report(Progress::phase("vision", 0, mmproj.bytes));
+        transfer::fetch(
+            client,
+            &url,
+            &part,
+            mmproj.bytes,
+            &mmproj.sha256,
+            cancel,
+            &report,
+        )
+        .await?;
+        if dest.exists() {
+            fs::remove_file(&dest)?;
+        }
+        fs::rename(&part, &dest)?;
+    }
+    Ok(dest)
 }
 
 pub fn import(
@@ -313,6 +383,7 @@ pub fn import(
         context: meta.context,
         imported: true,
         available_on_disk: true,
+        mmproj_path: None,
     };
     stage.persist_noclobber(&model.path)?;
     if let Err(error) = db.register(&model) {

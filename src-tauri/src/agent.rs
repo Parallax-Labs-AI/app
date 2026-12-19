@@ -14,6 +14,9 @@ use std::{
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
+/// Global todo list for Mechanic mode. Tracks multi-step tasks across turns.
+static TODO_LIST: Mutex<Vec<serde_json::Value>> = Mutex::new(Vec::new());
+
 const FILE_LIMIT: usize = 16 * 1024;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -61,11 +64,17 @@ enum Kind {
     Move,
     Delete,
     Terminal,
+    Search,
+    RunCommand,
+    ApplyPatch,
+    TodoWrite,
+    TodoRead,
+    FetchUrl,
 }
 
 impl Kind {
     fn remember(self) -> bool {
-        matches!(self, Self::List | Self::Read | Self::Terminal)
+        matches!(self, Self::List | Self::Read | Self::Terminal | Self::Search)
     }
 
     fn label(self) -> &'static str {
@@ -78,6 +87,12 @@ impl Kind {
             Self::Move => "Move or rename file",
             Self::Delete => "Delete file",
             Self::Terminal => "Run workspace command",
+            Self::Search => "Search project files",
+            Self::RunCommand => "Run shell command",
+            Self::ApplyPatch => "Apply patch to file",
+            Self::TodoWrite => "Update task list",
+            Self::TodoRead => "Read task list",
+            Self::FetchUrl => "Fetch web page",
         }
     }
 }
@@ -89,6 +104,9 @@ struct Operation {
     command: Option<String>,
     destination: Option<PathBuf>,
     lines: Option<(u64, u64)>,
+    query: Option<String>,
+    todos: Option<Vec<serde_json::Value>>,
+    url: Option<String>,
 }
 
 fn project_path(path: &str, allow_root: bool) -> Result<PathBuf> {
@@ -120,27 +138,44 @@ impl Operation {
             "move_file" => Kind::Move,
             "delete_file" => Kind::Delete,
             "workspace_command" => Kind::Terminal,
+            "search_files" => Kind::Search,
+            "run_command" => Kind::RunCommand,
+            "apply_patch" => Kind::ApplyPatch,
+            "todo_write" => Kind::TodoWrite,
+            "todo_read" => Kind::TodoRead,
+            "fetch_url" => Kind::FetchUrl,
             _ => anyhow::bail!("Unknown workspace action."),
         };
         let args: Value = serde_json::from_str(arguments)?;
-        let command = if kind == Kind::Terminal {
+        let command = if matches!(kind, Kind::Terminal | Kind::RunCommand) {
             let command = args["command"]
                 .as_str()
                 .context("Choose a workspace command.")?;
-            ensure!(
-                matches!(command, "pwd" | "ls" | "cat" | "wc"),
-                "Available workspace commands are pwd, ls, cat, and wc."
-            );
+            if kind == Kind::Terminal {
+                ensure!(
+                    matches!(command, "pwd" | "ls" | "cat" | "wc"),
+                    "Available workspace commands are pwd, ls, cat, and wc."
+                );
+            } else {
+                ensure!(
+                    !command.is_empty() && command.len() <= 4096,
+                    "Command must be between 1 and 4096 characters."
+                );
+            }
             Some(command.to_owned())
         } else {
             None
         };
-        let path = project_path(
-            args["path"]
-                .as_str()
-                .context("A relative path is required.")?,
-            kind == Kind::List || matches!(command.as_deref(), Some("pwd" | "ls")),
-        )?;
+        let path = if matches!(kind, Kind::RunCommand | Kind::TodoWrite | Kind::TodoRead | Kind::FetchUrl) {
+            PathBuf::from(".")
+        } else {
+            project_path(
+                args["path"]
+                    .as_str()
+                    .context("A relative path is required.")?,
+                kind == Kind::List || matches!(command.as_deref(), Some("pwd" | "ls")),
+            )?
+        };
         let destination = if kind == Kind::Move {
             Some(project_path(
                 args["destination"]
@@ -151,7 +186,7 @@ impl Operation {
         } else {
             None
         };
-        let content = if matches!(kind, Kind::Write | Kind::Create) {
+        let content = if matches!(kind, Kind::Write | Kind::Create | Kind::ApplyPatch) {
             let text = args["content"]
                 .as_str()
                 .context("Text content is required.")?;
@@ -176,8 +211,44 @@ impl Operation {
         } else {
             None
         };
-        let fields = 1
-            + usize::from(content.is_some() || command.is_some() || destination.is_some())
+        let query = if kind == Kind::Search {
+            let text = args["query"]
+                .as_str()
+                .context("A search query is required.")?;
+            ensure!(
+                !text.is_empty() && text.len() <= 256,
+                "Search query must be between 1 and 256 characters."
+            );
+            Some(text.to_owned())
+        } else {
+            None
+        };
+        let todos = if kind == Kind::TodoWrite {
+            let list = args["todos"]
+                .as_array()
+                .context("Todos must be an array.")?;
+            ensure!(list.len() <= 50, "At most 50 todo items.");
+            Some(list.clone())
+        } else {
+            None
+        };
+        let url = if kind == Kind::FetchUrl {
+            let text = args["url"]
+                .as_str()
+                .context("A URL is required.")?;
+            ensure!(
+                text.starts_with("https://") && text.len() <= 2048,
+                "URL must start with https:// and be under 2048 characters."
+            );
+            Some(text.to_owned())
+        } else {
+            None
+        };
+        let path_field = usize::from(!matches!(kind, Kind::RunCommand | Kind::TodoWrite | Kind::TodoRead | Kind::FetchUrl));
+        let extra_field = usize::from(todos.is_some() || url.is_some());
+        let fields = path_field
+            + extra_field
+            + usize::from(content.is_some() || command.is_some() || destination.is_some() || query.is_some())
             + 2 * usize::from(lines.is_some());
         ensure!(
             args.as_object().is_some_and(|args| args.len() == fields),
@@ -190,10 +261,34 @@ impl Operation {
             command,
             destination,
             lines,
+            query,
+            todos,
+            url,
         })
     }
 
     fn execute(mut self, dir: Dir, root: &Path) -> Result<String> {
+        match self.kind {
+            Kind::RunCommand => {
+                let command_str = self.command.take().context("Missing command.")?;
+                return Self::run_shell_command(&command_str, root);
+            }
+            Kind::TodoWrite => {
+                let todos = self.todos.take().context("Missing todos.")?;
+                let mut list = TODO_LIST.lock().unwrap();
+                *list = todos;
+                return Ok(format!("Updated task list with {} items.", list.len()));
+            }
+            Kind::TodoRead => {
+                let list = TODO_LIST.lock().unwrap();
+                return Ok(serde_json::to_string(&*list).unwrap_or_else(|_| "[]".into()));
+            }
+            Kind::FetchUrl => {
+                let url = self.url.take().context("Missing URL.")?;
+                return Self::fetch_url(&url);
+            }
+            _ => {}
+        }
         if let Some(command) = self.command.take() {
             match command.as_str() {
                 "pwd" => {
@@ -338,7 +433,26 @@ impl Operation {
                     destination.display()
                 ))
             }
-            Kind::Terminal => unreachable!(),
+            Kind::Search => {
+                let query = self.query.context("Missing search query.")?;
+                let regex = regex::Regex::new(&query)
+                    .context("Invalid regex pattern. Check your search query.")?;
+                let mut matches = Vec::new();
+                Self::search_recursive(&dir, path, &regex, &mut matches, 0)?;
+                if matches.is_empty() {
+                    Ok(format!("No matches for \"{query}\" in {}", path.display()))
+                } else {
+                    let truncated = matches.len() > 50;
+                    matches.truncate(50);
+                    Ok(json!({"matches":matches,"truncated":truncated,"query":query}).to_string())
+                }
+            }
+            Kind::ApplyPatch => {
+                let patch = self.content.context("Missing patch content.")?;
+                Self::apply_unified_patch(&dir, path, &patch)?;
+                Ok(format!("Applied patch to {}", path.display()))
+            }
+            Kind::Terminal | Kind::RunCommand | Kind::TodoWrite | Kind::TodoRead | Kind::FetchUrl => unreachable!(),
             Kind::Delete => {
                 ensure!(
                     dir.symlink_metadata(path)?.is_file(),
@@ -348,6 +462,181 @@ impl Operation {
                 Ok(format!("Deleted {}", path.display()))
             }
         }
+    }
+
+    fn apply_unified_patch(dir: &Dir, path: &Path, patch: &str) -> Result<()> {
+        // Simple unified diff patch applier.
+        // Expects lines starting with ' ', '-', '+' and '@@' hunk headers.
+        let mut file = dir.open(path)?;
+        let mut original = String::new();
+        file.read_to_string(&mut original)?;
+        let original_lines: Vec<&str> = original.lines().collect();
+
+        let mut result: Vec<String> = Vec::new();
+        let mut src_line = 0usize; // current line in original
+        let patch_lines: Vec<&str> = patch.lines().collect();
+        let mut i = 0;
+
+        while i < patch_lines.len() {
+            let line = patch_lines[i];
+            if line.starts_with("@@") {
+                // Parse hunk header: @@ -start,count +start,count @@
+                // For simplicity, we just skip to the next hunk and apply changes sequentially.
+                i += 1;
+                continue;
+            }
+            if line.starts_with(' ') {
+                // Context line: must match original
+                let ctx = &line[1..];
+                if src_line < original_lines.len() && original_lines[src_line] == ctx {
+                    result.push(ctx.to_string());
+                    src_line += 1;
+                } else {
+                    anyhow::bail!("Patch context mismatch at line {}", src_line + 1);
+                }
+                i += 1;
+            } else if line.starts_with('-') {
+                // Removed line: must match original, skip it
+                let removed = &line[1..];
+                if src_line < original_lines.len() && original_lines[src_line] == removed {
+                    src_line += 1;
+                } else {
+                    anyhow::bail!("Patch removal mismatch at line {}", src_line + 1);
+                }
+                i += 1;
+            } else if line.starts_with('+') {
+                // Added line
+                result.push(line[1..].to_string());
+                i += 1;
+            } else if line.is_empty() {
+                i += 1;
+            } else {
+                // Unknown line, skip
+                i += 1;
+            }
+        }
+
+        // Add remaining original lines
+        while src_line < original_lines.len() {
+            result.push(original_lines[src_line].to_string());
+            src_line += 1;
+        }
+
+        let new_content = result.join("\n") + "\n";
+        let temporary = path.with_file_name(format!(".parallax-{}", uuid::Uuid::new_v4()));
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        let mut file = dir.open_with(&temporary, &options)?;
+        file.write_all(new_content.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        dir.rename(&temporary, &dir, path)?;
+        let _ = dir.remove_file(&temporary);
+        Ok(())
+    }
+
+    fn fetch_url(url: &str) -> Result<String> {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .user_agent("Parallax-Mechanic/1.0")
+            .build()
+            .context("Failed to create HTTP client.")?;
+        let response = client
+            .get(url)
+            .send()
+            .context("Failed to fetch URL.")?;
+        let status = response.status();
+        let text = response
+            .text()
+            .context("Failed to read response body.")?;
+        // Truncate to 50KB to avoid overwhelming the context.
+        let truncated = if text.len() > 50_000 {
+            format!("{}...\n[truncated at 50KB]", &text[..50_000])
+        } else {
+            text
+        };
+        Ok(format!("Status: {}\n\n{}", status, truncated))
+    }
+
+    fn run_shell_command(command_str: &str, root: &Path) -> Result<String> {
+        use std::process::Command;
+        #[cfg(windows)]
+        let output = Command::new("cmd")
+            .args(["/C", command_str])
+            .current_dir(root)
+            .output();
+        #[cfg(not(windows))]
+        let output = Command::new("sh")
+            .args(["-c", command_str])
+            .current_dir(root)
+            .output();
+        let output = output.context("Failed to run command.")?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let status = output.status;
+        let mut result = String::new();
+        if !stdout.is_empty() {
+            result.push_str("stdout:\n");
+            result.push_str(&stdout);
+        }
+        if !stderr.is_empty() {
+            result.push_str("\nstderr:\n");
+            result.push_str(&stderr);
+        }
+        if result.is_empty() {
+            result.push_str("(no output)");
+        }
+        result.push_str(&format!("\n(exit code: {})", status.code().unwrap_or(-1)));
+        Ok(result)
+    }
+
+    fn search_recursive(
+        dir: &Dir,
+        path: &Path,
+        regex: &regex::Regex,
+        matches: &mut Vec<Value>,
+        depth: usize,
+    ) -> Result<()> {
+        if depth > 8 || matches.len() >= 200 {
+            return Ok(());
+        }
+        let metadata = dir.symlink_metadata(path)?;
+        if metadata.is_dir() {
+            for entry in dir.read_dir(path)? {
+                let entry = entry?;
+                let name = entry.file_name();
+                if name.to_string_lossy().starts_with('.') {
+                    continue;
+                }
+                Self::search_recursive(dir, &path.join(name), regex, matches, depth + 1)?;
+            }
+        } else if metadata.is_file() {
+            let file = dir.open(path)?;
+            let mut reader = BufReader::new(file).take(1024 * 1024);
+            let mut line = String::new();
+            let mut number = 0u32;
+            loop {
+                line.clear();
+                let bytes = reader.read_line(&mut line)?;
+                if bytes == 0 {
+                    break;
+                }
+                number += 1;
+                if let Some(m) = regex.find(line.trim_end()) {
+                    let start = m.start().saturating_sub(40);
+                    let end = (m.end() + 40).min(line.trim_end().len());
+                    matches.push(json!({
+                        "path": path.display().to_string(),
+                        "line": number,
+                        "text": line.trim_end()[start..end],
+                    }));
+                    if matches.len() >= 200 {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -418,6 +707,12 @@ pub fn tools() -> Value {
         tool("create_folder", "Create one new folder in the project. Its parent folder must already exist.", false),
         tool("create_file", "Create a new project text file without replacing an existing file.", true),
         {"type":"function","function":{"name":"move_file","description":"Move or rename a regular project file to a new path. The destination must not exist.","parameters":{"type":"object","properties":{"path":{"type":"string"},"destination":{"type":"string"}},"required":["path","destination"],"additionalProperties":false}}},
+        {"type":"function","function":{"name":"search_files","description":"Search for a regex pattern across project files. Returns matching file paths, line numbers, and surrounding context. Use . to search the entire project. Supports full regex syntax (e.g., 'fn\\s+\\w+', 'TODO|FIXME', 'import .* from').","parameters":{"type":"object","properties":{"path":{"type":"string","description":"Folder to search, relative to project root. Use . for entire project."},"query":{"type":"string","description":"Regex pattern to search for."}},"required":["path","query"],"additionalProperties":false}}},
+        {"type":"function","function":{"name":"run_command","description":"Run an arbitrary shell command in the project directory. Use for builds, tests, git operations, and more. Always asks for approval.","parameters":{"type":"object","properties":{"command":{"type":"string","description":"The shell command to run."}},"required":["command"],"additionalProperties":false}}},
+        {"type":"function","function":{"name":"apply_patch","description":"Apply a unified diff patch to a project file. Provide the complete patch text including @@ hunk headers, context lines (space), removals (-), and additions (+).","parameters":{"type":"object","properties":{"path":{"type":"string","description":"Path to the file to patch."},"content":{"type":"string","description":"Unified diff patch text."}},"required":["path","content"],"additionalProperties":false}}},
+        {"type":"function","function":{"name":"todo_write","description":"Write or update the task list. Provide the complete list of todos with their status (pending, in_progress, completed). Use this to track multi-step tasks.","parameters":{"type":"object","properties":{"todos":{"type":"array","description":"Array of todo items.","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["pending","in_progress","completed"]}},"required":["content","status"]}}},"required":["todos"],"additionalProperties":false}}},
+        {"type":"function","function":{"name":"todo_read","description":"Read the current task list. Returns all todos with their status.","parameters":{"type":"object","properties":{},"additionalProperties":false}}},
+        {"type":"function","function":{"name":"fetch_url","description":"Fetch the content of a web page. Use to read documentation, API references, or web resources. Returns the page text (truncated to 50KB).","parameters":{"type":"object","properties":{"url":{"type":"string","description":"The https:// URL to fetch."}},"required":["url"],"additionalProperties":false}}},
         tool(
             "delete_file",
             "Permanently delete one project file. Only use when the user asks to delete it.",

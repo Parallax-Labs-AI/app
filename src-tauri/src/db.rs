@@ -22,6 +22,8 @@ pub struct Installed {
     pub imported: bool,
     #[serde(default)]
     pub available_on_disk: bool,
+    #[serde(default)]
+    pub mmproj_path: Option<PathBuf>,
 }
 
 impl Installed {
@@ -54,6 +56,7 @@ pub struct Message {
     pub reasoning: String,
     pub search_failed: bool,
     pub squadron: Vec<crate::squadron::Run>,
+    pub images: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -67,7 +70,7 @@ pub struct Thread {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Turn {
-    Send { content: String },
+    Send { content: String, #[serde(default)] images: Vec<String> },
     Edit { message: i64, content: String },
     Regenerate,
 }
@@ -95,7 +98,7 @@ fn read_conversation(row: &Row<'_>) -> rusqlite::Result<Conversation> {
 
 fn read_messages(db: &Connection, id: &str) -> Result<Vec<Message>> {
     let mut query = db.prepare(
-        "SELECT id,role,content,reasoning,search_failed,squadron FROM messages WHERE chat=? ORDER BY id",
+        "SELECT id,role,content,reasoning,search_failed,squadron,images FROM messages WHERE chat=? ORDER BY id",
     )?;
     let rows = query.query_map([id], |r| {
         Ok(Message {
@@ -107,6 +110,13 @@ fn read_messages(db: &Connection, id: &str) -> Result<Vec<Message>> {
             squadron: serde_json::from_str(&r.get::<_, String>(5)?).map_err(|error| {
                 rusqlite::Error::FromSqlConversionFailure(
                     5,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?,
+            images: serde_json::from_str(&r.get::<_, String>(6)?).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    6,
                     rusqlite::types::Type::Text,
                     Box::new(error),
                 )
@@ -131,7 +141,7 @@ impl Database {
                 CREATE TABLE pending_downloads(id TEXT PRIMARY KEY, directory TEXT NOT NULL);
                 PRAGMA user_version=1; COMMIT;")?;
         }
-        ensure!(version <= 5, "This database requires a newer Parallax App.");
+        ensure!(version <= 6, "This database requires a newer Parallax App.");
         if version < 2 {
             db.execute_batch(
                 "BEGIN;
@@ -155,9 +165,11 @@ impl Database {
         if version < 5 {
             db.execute_batch("BEGIN; ALTER TABLE messages ADD COLUMN squadron TEXT NOT NULL DEFAULT '[]'; PRAGMA user_version=5; COMMIT;")?;
         }
+        if version < 6 {
+            db.execute_batch("BEGIN; ALTER TABLE messages ADD COLUMN images TEXT NOT NULL DEFAULT '[]'; PRAGMA user_version=6; COMMIT;")?;
+        }
         Ok(Self(Mutex::new(db)))
     }
-
     fn db(&self) -> Result<MutexGuard<'_, Connection>> {
         self.0
             .lock()
@@ -449,25 +461,41 @@ impl Database {
             .optional()?
             .context("This conversation no longer exists.")?;
         match turn {
-            Turn::Send { content } => {
-                let content = prompt_content(&content)?;
+            Turn::Send { content, images } => {
+                // Allow empty text when images are attached
+                let content = if images.is_empty() {
+                    prompt_content(&content)?
+                } else {
+                    let trimmed = content.trim();
+                    ensure!(trimmed.len() <= 128_000, "Enter a message up to 128 KB.");
+                    trimmed
+                };
+                ensure!(!content.is_empty() || !images.is_empty(), "Enter a message or attach an image.");
+                let images_json = serde_json::to_string(&images)?;
                 // Merge a new prompt after a stopped/failed turn that yielded no answer.
                 let last: Option<(i64, String, String)> = txn.query_row(
                     "SELECT id,role,content FROM messages WHERE chat=? ORDER BY id DESC LIMIT 1",
                     [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
                 match last {
                     Some((message, role, previous)) if role == "user" => {
-                        let combined = format!("{previous}\n\n{content}");
-                        prompt_content(&combined)?;
+                        let combined = if content.is_empty() {
+                            previous.clone()
+                        } else {
+                            format!("{previous}\n\n{content}")
+                        };
+                        if !images.is_empty() || !combined.is_empty() {
+                            let combined_trimmed = combined.trim();
+                            ensure!(combined_trimmed.len() <= 128_000, "Enter a message up to 128 KB.");
+                        }
                         txn.execute(
-                            "UPDATE messages SET content=? WHERE id=?",
-                            params![combined, message],
+                            "UPDATE messages SET content=?,images=? WHERE id=?",
+                            params![combined, images_json, message],
                         )?;
                     }
                     _ => {
                         txn.execute(
-                            "INSERT INTO messages(chat,role,content) VALUES(?,'user',?)",
-                            params![id, content],
+                            "INSERT INTO messages(chat,role,content,images) VALUES(?,'user',?,?)",
+                            params![id, content, images_json],
                         )?;
                     }
                 }
@@ -504,8 +532,20 @@ impl Database {
             history.push(serde_json::json!({"role":"system","content":conversation.system_prompt}));
         }
         for message in read_messages(&txn, id)? {
-            if !message.content.is_empty() {
-                history.push(serde_json::json!({"role":message.role,"content":message.content}));
+            if message.images.is_empty() {
+                if !message.content.is_empty() {
+                    history.push(serde_json::json!({"role":message.role,"content":message.content}));
+                }
+            } else {
+                // Multimodal message with images — llama.cpp vision format
+                let mut parts = vec![];
+                if !message.content.is_empty() {
+                    parts.push(serde_json::json!({"type":"text","text":message.content}));
+                }
+                for img in &message.images {
+                    parts.push(serde_json::json!({"type":"image_url","image_url":{"url":img}}));
+                }
+                history.push(serde_json::json!({"role":message.role,"content":parts}));
             }
         }
         txn.execute("UPDATE chats SET updated=unixepoch() WHERE id=?", [id])?;
@@ -563,6 +603,21 @@ impl Database {
         )?;
         Ok(())
     }
+
+    /// Replace all messages in a conversation with a single summary message.
+    /// The summary is inserted as the first user message.
+    pub fn compact_messages(&self, chat_id: &str, summary: &str) -> Result<()> {
+        let mut db = self.db()?;
+        let txn = db.transaction()?;
+        txn.execute("DELETE FROM messages WHERE chat=?", [chat_id])?;
+        txn.execute(
+            "INSERT INTO messages(chat,role,content) VALUES(?,'user',?)",
+            params![chat_id, summary],
+        )?;
+        txn.execute("UPDATE chats SET updated=unixepoch() WHERE id=?", [chat_id])?;
+        txn.commit()?;
+        Ok(())
+    }
 }
 
 fn prompt_content(content: &str) -> Result<&str> {
@@ -586,6 +641,7 @@ mod tests {
             &chat.id,
             Turn::Send {
                 content: "Can you explain how Mars moves?".into(),
+                images: vec![],
             },
         )
         .unwrap();
@@ -621,6 +677,7 @@ mod tests {
                 &id,
                 Turn::Send {
                     content: "Review the project".into(),
+                    images: vec![],
                 },
             )
             .unwrap();
@@ -665,6 +722,7 @@ mod tests {
                 &chat.id,
                 Turn::Send {
                     content: "Search the web for Apollo 11.".into(),
+                    images: vec![],
                 },
             )
             .unwrap();
@@ -698,6 +756,7 @@ mod tests {
                 &after.id,
                 Turn::Send {
                     content: "Hello".into(),
+                    images: vec![],
                 },
             )
             .unwrap();
@@ -743,6 +802,7 @@ mod tests {
                 &chat.id,
                 Turn::Send {
                     content: "First prompt".into(),
+                    images: vec![],
                 },
             )
             .unwrap();

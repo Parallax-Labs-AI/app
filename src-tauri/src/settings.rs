@@ -20,6 +20,8 @@ pub struct Settings {
     pub chat_text_size: String,
     pub accent: String,
     pub custom_accent: String,
+    pub corner_radius: String,
+    pub background_style: String,
     pub default_model: Option<String>,
     pub autoload: bool,
     pub model_directory: Option<PathBuf>,
@@ -52,6 +54,8 @@ impl Default for Settings {
             chat_text_size: "medium".into(),
             accent: "blue".into(),
             custom_accent: "#607CFF".into(),
+            corner_radius: "mild".into(),
+            background_style: "solid".into(),
             default_model: None,
             autoload: false,
             model_directory: None,
@@ -88,8 +92,16 @@ impl Settings {
             "Choose a supported chat text size."
         );
         ensure!(
-            matches!(self.accent.as_str(), "blue" | "violet" | "teal" | "custom"),
+            matches!(self.accent.as_str(), "blue" | "violet" | "teal" | "pink" | "orange" | "green" | "custom"),
             "Choose a supported accent color."
+        );
+        ensure!(
+            matches!(self.corner_radius.as_str(), "subtle" | "mild" | "rounded" | "pill"),
+            "Choose a supported corner radius."
+        );
+        ensure!(
+            matches!(self.background_style.as_str(), "solid" | "gradient" | "aurora"),
+            "Choose a supported background style."
         );
         ensure!(
             self.custom_accent.strip_prefix('#').is_some_and(

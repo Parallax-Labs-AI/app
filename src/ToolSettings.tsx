@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, Plug, Plus, Terminal, Trash2 } from 'lucide-react'
+import { Plug, Plus, Terminal, Trash2 } from 'lucide-react'
 import { IconButton, Modal } from './ui'
 import { errorText, type LocalProgram } from './types'
 
@@ -16,7 +16,7 @@ function ProgramEditor({ mcp, onSave, onClose }: ProgramEditorProps) {
   const [args, setArgs] = useState('[]')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  return createPortal(<Modal title={mcp ? 'Add MCP server' : 'Add Agent command'} onClose={() => { if (!saving) onClose() }}>
+  return createPortal(<Modal title={mcp ? 'Add MCP server' : 'Add Mechanic command'} onClose={() => { if (!saving) onClose() }}>
     <form className="program-form" onSubmit={async event => {
       event.preventDefault()
       event.stopPropagation()
@@ -75,7 +75,7 @@ export function McpPicker({ programs, busy, onChange }: { programs: LocalProgram
     if (event.key === 'Escape' && open && !adding) { event.stopPropagation(); setOpen(false); button.current?.focus() }
   }}>
     <button type="button" className="composer-toggle" data-active={active > 0} aria-expanded={open} aria-label="Custom MCP servers" disabled={busy}
-      ref={button} onClick={() => setOpen(!open)}><Plug size={15} /> MCP <ChevronDown size={12} /></button>
+      ref={button} onClick={() => setOpen(!open)}><Plug size={15} /></button>
     {open && <div className="mcp-popout" role="group" aria-label="Custom MCP servers" tabIndex={-1} ref={panel}>
       <strong>Custom MCP servers</strong>
       {programs.length ? <ProgramList programs={programs} busy={busy || saving} onChange={save} /> : <p>No custom servers added.</p>}
@@ -102,7 +102,7 @@ export function AgentTools({ programs, autoRead, autoCreate, busy, savePrograms,
     finally { setSaving(false) }
   }
   return <section className="settings-group agent-tools">
-    <h2><Terminal size={19} /> Agent tools</h2>
+    <h2><Terminal size={19} /> Mechanic tools</h2>
     <label className="setting-row">
       <span><strong>Automatically approve file reads</strong><small>Includes listing folders inside the selected project.</small></span>
       <input type="checkbox" className="switch" checked={autoRead} disabled={busy || saving} onChange={async event => {

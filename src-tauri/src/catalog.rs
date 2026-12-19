@@ -15,6 +15,12 @@ pub struct CatalogModel {
     pub status: Availability,
     #[serde(default)]
     pub reason: String,
+    #[serde(default, rename = "deprecationDate")]
+    pub deprecation_date: Option<String>,
+    #[serde(default, rename = "systemPrompt")]
+    pub system_prompt: Option<String>,
+    #[serde(default)]
+    pub mmproj: Option<Variant>,
     #[serde(default)]
     pub variants: Vec<Variant>,
 }
@@ -34,6 +40,8 @@ pub struct Variant {
     pub quantization: String,
     pub bytes: u64,
     pub sha256: String,
+    #[serde(default)]
+    pub revision: Option<String>,
 }
 
 pub fn catalog() -> &'static [CatalogModel] {
@@ -76,12 +84,14 @@ pub fn validate(model: &CatalogModel, variant: &Variant) -> Result<()> {
         revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()),
         "Invalid model revision"
     );
+    // Ids appear in file names, so dots are fine but must not trail before ".gguf".
     ensure!(
         model.repo.strip_prefix("parallaxlabs/") == Some(model.id.as_str())
             && model
                 .id
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+            && !model.id.ends_with('.'),
         "Invalid official repository"
     );
     ensure!(

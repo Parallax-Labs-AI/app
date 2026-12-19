@@ -36,10 +36,11 @@ export function CopyButton({ text, code = false }: { text: string; code?: boolea
 const phases: Record<string, string> = {
   connecting: 'Connecting', downloading: 'Downloading', verifying: 'Verifying file', extracting: 'Installing runtime',
   importing: 'Copying model', paused: 'Paused', pausing: 'Pausing', canceling: 'Canceling', error: 'Download interrupted',
+  downloading_cudart: 'Downloading CUDA runtime',
 }
 export function ProgressView({ progress }: { progress: Progress }) {
   const percent = progress.total > 0 ? Math.min(100, 100 * progress.bytes / progress.total) : 0
-  const busy = ['connecting', 'verifying', 'extracting', 'importing'].includes(progress.phase)
+  const busy = ['connecting', 'verifying', 'extracting', 'importing', 'downloading_cudart'].includes(progress.phase)
   const eta = progress.eta == null ? null : progress.eta < 60 ? `${progress.eta}s left` : `${Math.ceil(progress.eta / 60)} min left`
   return <div className="progress-view">
     <div className="progress-caption"><span>{busy && <LoaderCircle className="spin" size={14} />}{phases[progress.phase] ?? progress.phase}</span><span>{progress.total > 0 && `${bytes(progress.bytes)} / ${bytes(progress.total)}`}</span></div>

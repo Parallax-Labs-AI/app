@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowDownToLine, ArrowUpRight, Box, ChevronDown, LoaderCircle, Plus, Settings2, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpRight, Box, Check, ChevronDown, Eye, LoaderCircle, Plus, Settings2, Trash2 } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { bytes, errorText, variantId, type Action, type CatalogModel, type Model, type Snapshot } from './types'
 import { ErrorBanner, IconButton, ProgressView } from './ui'
@@ -19,23 +19,63 @@ export interface ModelSettingsProps {
 export function ModelSettings(props: ModelSettingsProps) {
   const { snapshot, catalog, importModel, setup } = props
   const [expanded, setExpanded] = useState<string | null>(null)
-  return <section className="settings-group model-settings" id={setup ? undefined : 'model-settings'}>
-    {!setup && <h2><Box size={19} /> Models</h2>}
-    {catalog.map(model => <div className="model-family" key={model.id}>
-      <button type="button" className="model-family-trigger" aria-expanded={expanded === model.id}
-        onClick={() => setExpanded(expanded === model.id ? null : model.id)}>
-        <strong>{model.name}</strong><ChevronDown size={17} />
-      </button>
-      {expanded === model.id && <div className="family-variants">
-        {model.status === 'available' ? model.variants.map(variant =>
-          <VariantRow key={variant.file} id={variantId(model, variant)} label={variant.quantization} size={variant.bytes} {...props} />
-        ) : <p>{model.reason || 'A compatible GGUF is currently unavailable.'}</p>}
-        <ModelSource repo={model.repo} />
-      </div>}
-    </div>)}
-    {snapshot.models.filter(model => model.imported).map(model => <ModelRow key={model.id} model={model} {...props} />)}
-    {snapshot.importing && <ProgressView progress={snapshot.importing} />}
-    <button type="button" className="button ghost" onClick={() => void importModel()} disabled={!!snapshot.importing}><Plus size={16} /> Import GGUF</button>
+  const visionModels = catalog.filter(model => model.mmproj)
+  return <>
+    <section className="settings-group model-settings" id={setup ? undefined : 'model-settings'}>
+      {!setup && <h2><Box size={19} /> Models</h2>}
+      {catalog.map(model => <div className="model-family" key={model.id}>
+        <button type="button" className="model-family-trigger" aria-expanded={expanded === model.id}
+          onClick={() => setExpanded(expanded === model.id ? null : model.id)}>
+          <strong>{model.name}</strong><ChevronDown size={17} />
+        </button>
+        {expanded === model.id && <div className="family-variants">
+          {model.status === 'available' ? model.variants.map(variant =>
+            <VariantRow key={variant.file} id={variantId(model, variant)} label={variant.quantization} size={variant.bytes} {...props} />
+          ) : <p>{model.reason || 'A compatible GGUF is currently unavailable.'}</p>}
+          <ModelSource repo={model.repo} />
+        </div>}
+      </div>)}
+      {snapshot.models.filter(model => model.imported).map(model => <ModelRow key={model.id} model={model} {...props} />)}
+      {snapshot.importing && <ProgressView progress={snapshot.importing} />}
+      <button type="button" className="button ghost" onClick={() => void importModel()} disabled={!!snapshot.importing}><Plus size={16} /> Import GGUF</button>
+    </section>
+    {visionModels.length > 0 && <VisionSettings snapshot={snapshot} models={visionModels} action={props.action} busy={props.busy} />}
+  </>
+}
+
+function VisionSettings({ snapshot, models, action, busy }: { snapshot: Snapshot; models: CatalogModel[]; action: Action; busy: boolean }) {
+  return <section className="settings-group vision-settings">
+    <h2><Eye size={19} /> Vision</h2>
+    <p className="settings-note">Image projection models enable vision capabilities for compatible models.</p>
+    {models.map(model => {
+      const installedWithVision = snapshot.models.some(m => m.id.startsWith(model.id) && m.mmprojPath)
+      const transferId = `${model.id}::mmproj`
+      const transfer = snapshot.downloads.find(d => d.id === transferId)
+      const downloading = transfer && !['paused', 'error'].includes(transfer.progress.phase)
+      const pct = downloading && transfer.progress.total > 0
+        ? Math.round((transfer.progress.bytes / transfer.progress.total) * 100)
+        : 0
+      return <div key={model.id}>
+        <div className="setting-row">
+          <div>
+            <strong>{model.name}</strong>
+            <p>{model.mmproj ? bytes(model.mmproj.bytes) : ''} · mmproj</p>
+          </div>
+          <div className="setting-control">
+            {installedWithVision
+              ? <span className="value-pill good"><Check size={13} /> Ready</span>
+              : downloading
+                ? <span className="value-pill"><LoaderCircle size={13} className="spin" /> {pct}%</span>
+                : <button type="button" className="button secondary" disabled={busy}
+                    onClick={() => void action('download_mmproj', { modelId: model.id })}>
+                    <ArrowDownToLine size={14} /> {transfer?.progress.phase === 'paused' ? 'Resume' : transfer ? 'Retry' : 'Download'}
+                  </button>}
+          </div>
+        </div>
+        {transfer && <ProgressView progress={transfer.progress} />}
+        {transfer?.error && <ErrorBanner text={transfer.error} />}
+      </div>
+    })}
   </section>
 }
 

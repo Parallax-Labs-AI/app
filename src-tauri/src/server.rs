@@ -134,6 +134,11 @@ pub async fn start(
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if let Some(mmproj) = &model.mmproj_path {
+            if mmproj.is_file() {
+                helper.arg("--mmproj").arg(mmproj);
+            }
+        }
         if parallel > 1 {
             helper.args(crate::memory::PARALLEL_BATCH_ARGS);
             helper.args([
