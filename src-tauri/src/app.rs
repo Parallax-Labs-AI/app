@@ -234,9 +234,63 @@ impl App {
             .unwrap_or_else(|| self.root.join("models")))
     }
 
+    /// Scan the models directory and verify which GGUF files are present.
+    /// Scan the models directory and verify/repair model paths.
+    /// When the model directory changes, update database records to point
+    /// to files at the new location.
+    fn verify_models(&self) -> Result<()> {
+        let dir = self.model_directory()?;
+        if !dir.is_dir() {
+            return Ok(());
+        }
+        let installed = self.db.installed()?;
+        for model in &installed {
+            // Check if file exists at stored path
+            let stored_present = std::fs::symlink_metadata(&model.path)
+                .is_ok_and(|m| m.is_file() && m.len() == model.bytes);
+            
+            if stored_present {
+                continue; // Already correct
+            }
+            
+            // Try to find the file in the current model directory
+            let file_name = model.path.file_name();
+            if let Some(name) = file_name {
+                let candidate = dir.join(name);
+                if let Ok(metadata) = std::fs::symlink_metadata(&candidate) {
+                    if metadata.is_file() && metadata.len() == model.bytes {
+                        self.log(format!(
+                            "Model {} path updated: {} -> {}",
+                            model.id,
+                            model.path.display(),
+                            candidate.display()
+                        ));
+                        // Update the database record with the new path
+                        let mut updated = model.clone();
+                        updated.path = candidate;
+                        updated.available_on_disk = true;
+                        self.db.register(&updated)?;
+                        continue;
+                    }
+                }
+            }
+            
+            // File not found at either location
+            if stored_present != model.available_on_disk {
+                self.log(format!(
+                    "Model {} not found on disk: {}",
+                    model.id,
+                    model.path.display()
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn snapshot(&self) -> Result<Snapshot> {
         let settings = self.db.settings()?;
         self.poll_server();
+        let _ = self.verify_models();
         let (active_context, squadron_slots) = self
             .server
             .lock()
@@ -1075,14 +1129,6 @@ impl App {
             .gate
             .try_lock()
             .context("Wait for the current reply to finish.")?;
-        ensure!(
-            self.server
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(|server| server.endpoint.model_id == id),
-            "Load this model before changing its thinking setting."
-        );
         let mut options = self.db.preferences_for(id)?;
         if enabled {
             if options.reasoning == Reasoning::Disabled {

@@ -44,6 +44,7 @@ export function App() {
   const [drawer, setDrawer] = useState(false)
   const [sidebarMenu, setSidebarMenu] = useState(false)
   const [starting, setStarting] = useState(true)
+  const [verifying, setVerifying] = useState(false)
   const [operating, setOperating] = useState(false)
   const selected = useRef<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -56,15 +57,26 @@ export function App() {
 
   const refresh = useCallback(async () => {
     const version = ++snapshotVersion.current
-    const state = await invoke<Snapshot>('snapshot')
-    if (version === snapshotVersion.current) {
-      setSnapshot(state)
-      if (!firstSnapshot.current) {
-        firstSnapshot.current = true
-        setPage(state.settings.onboarded ? 'chat' : 'setup')
+    const verifyStart = Date.now()
+    setVerifying(true)
+    try {
+      const state = await invoke<Snapshot>('snapshot')
+      if (version === snapshotVersion.current) {
+        setSnapshot(state)
+        if (!firstSnapshot.current) {
+          firstSnapshot.current = true
+          setPage(state.settings.onboarded ? 'chat' : 'setup')
+        }
       }
+      // Ensure "Verifying models…" shows for at least 1.5 seconds
+      const elapsed = Date.now() - verifyStart
+      if (elapsed < 1500) {
+        await new Promise(r => setTimeout(r, 1500 - elapsed))
+      }
+      return state
+    } finally {
+      setVerifying(false)
     }
-    return state
   }, [])
 
   const refreshChats = useCallback(async (query = activeSearch.current) => {
@@ -440,7 +452,7 @@ export function App() {
   }
 
   if (starting || !snapshot) return <div className="boot-screen"><Brand /><h1>Parallax App</h1>
-    {starting ? <div role="status" className="working"><LoaderCircle size={18} className="spin" /> Loading…</div>
+    {starting || verifying ? <div role="status" className="working"><LoaderCircle size={18} className="spin" /> {verifying ? 'Verifying models…' : 'Loading…'}</div>
       : isTauri() ? <><ErrorBanner text={error || 'Unable to open local application data.'} /><button className="button secondary" onClick={() => void boot()}>Retry</button></>
       : <p>Open Parallax App from your desktop to access local models and conversations.</p>}
   </div>
