@@ -359,6 +359,41 @@ impl App {
             .context("Wait for the current model or reply to finish.")?;
         let previous = self.db.settings()?;
         self.db.save_settings(&settings)?;
+        
+        // If model directory changed, update all model paths
+        if previous.model_directory != settings.model_directory {
+            let new_dir = settings.model_directory.clone()
+                .unwrap_or_else(|| self.root.join("models"));
+            if let Ok(entries) = std::fs::read_dir(&new_dir) {
+                let mut found: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.extension().is_some_and(|ext| ext == "gguf") {
+                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                            found.insert(stem.to_string(), path);
+                        }
+                    }
+                }
+                for model in self.db.installed()? {
+                    if let Some(candidate) = found.get(&model.id) {
+                        if let Ok(metadata) = std::fs::symlink_metadata(candidate) {
+                            if metadata.is_file() && metadata.len() == model.bytes {
+                                let mut updated = model.clone();
+                                updated.path = candidate.clone();
+                                updated.available_on_disk = true;
+                                self.db.register(&updated)?;
+                                self.log(format!(
+                                    "Model {} path updated to {}",
+                                    model.id,
+                                    candidate.display()
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        
         if previous.acceleration != settings.acceleration
             || previous.gpu_layers != settings.gpu_layers
         {
