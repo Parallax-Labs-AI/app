@@ -12,6 +12,10 @@ Parallax App is a desktop workspace for running Parallax Labs models on your own
 
 Open **Settings → Models** and expand **Parallax 2 Mini** or **Parallax 2** to see quantizations and manage downloads. Use the picker beside Send to switch installed models. Hold Command on macOS or Ctrl on Windows and Linux while hovering over the picker to see quantization. Settings contains the default system prompt and the open conversation’s prompt. **Settings** includes appearance, a startup model, inference controls, runtime repair, diagnostics, and conversation export. Press **⌘N** on macOS or **Ctrl+N** on Windows and Linux for a new chat. Press **⌘K** or **Ctrl+K** to search. **Shift+Enter** inserts a line break in the composer.
 
+## Text-to-Speech
+
+Click the **speaker icon** beside any AI response to hear it read aloud using Microsoft Edge neural voices (natural sounding). The app uses the `edge-tts-rust` crate to synthesize speech through Microsoft's cloud TTS service. Voices are selected automatically based on your locale. Click the speaker icon again to stop playback.
+
 ## Development
 
 Install Git, Node.js 22 LTS or later, stable Rust (the lockfile was resolved with Rust 1.100), and Tauri's platform prerequisites. These are development requirements. End users need the platform's standard webview and compatible graphics drivers for hardware acceleration. [Tauri prerequisites](https://tauri.app/start/prerequisites/)
@@ -93,6 +97,8 @@ The database, default model folder, and runtime are under the app data folder sh
 
 Only Rust connects to the loopback inference server. Requests authenticate with a secret generated per server launch. Prompt text stays within this local connection. The app uses HTTPS for its runtime and model downloads and can open official model links in the system browser. Model output renders as Markdown with HTML skipped and remote image loads disabled. Model responses are text and the app supplies no execution tools.
 
+Text-to-Speech uses Microsoft's Edge neural voice service via the `edge-tts-rust` crate. Audio is streamed from Microsoft's cloud and played locally. An internet connection is required for TTS.
+
 CUDA, Vulkan, and Intel Mac deployment still require native verification. Memory estimates reflect the runtime and available memory at the time of each check. System library and driver compatibility vary. The app accepts single-file little-endian GGUF v2/v3 chat models from the import compatibility list. Multi-shard, multimodal, and restricted repositories need additional support.
 
 Chat supports CommonMark and GitHub Flavored Markdown, including highlighted code, tables, task lists, and links. External links and images open through a user click. Chat skips embedded HTML and does not load remote images automatically.
@@ -111,9 +117,9 @@ When the loaded model has at least two verified inference slots, it can delegate
 
 **Settings → Parallax Squadron** lets you enable Squadron, limit the number of workers, and reload the model to check capacity. **Prioritize parallel workers** allows a smaller chat context with Recommended or Max. The section shows the active count and chat context. The Settings About section also shows the framework version on macOS, Windows, and Linux.
 
-With Web Search enabled in Chat, a Squadron batch can include a public search query for each assignment. Parallax runs the approved queries and gives the resulting evidence to the workers. Broad roundups can use dated entries from publisher RSS feeds. The app builds news roundups from retrieved article titles and links. Workers can prioritize those records. If there are too few eligible articles, the reply reports how many it found.
+With Web Search enabled in Chat, a Squadron batch can include a public search query for each assignment. Parallax runs the queries and gives the resulting evidence to the workers. Broad roundups can use dated entries from publisher RSS feeds. The app builds news roundups from retrieved article titles and links. Workers can prioritize those records. If there are too few eligible articles, the reply reports how many it found.
 
-The approval dialog shows the assignments and offers **Allow once** or **Allow for this session**. **Settings → Agent permissions → Clear approvals** revokes session permission. The app’s About panel shows the Squadron framework version and the current slot count.
+Squadron runs automatically when the orchestrator delegates tasks — no approval dialog is shown. Workers include anti-loop detection to prevent repetitive output. The app’s About panel shows the Squadron framework version (v0.4.2) and the current slot count.
 
 Hover over or focus the blue and gray ring below the composer to see the token count of saved user messages and replies. Parallax counts message text with the loaded model’s tokenizer. A new conversation starts at zero. System prompts, template overhead, and tool definitions still take context during inference. **Settings → General** offers chat text sizes and preset or custom accent colors.
 
