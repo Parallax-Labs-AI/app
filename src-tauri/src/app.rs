@@ -319,7 +319,21 @@ impl App {
             ),
             runtime_progress: self.runtime_progress.lock().unwrap().clone(),
             server: self.status.lock().unwrap().clone(),
-            models: self.db.installed()?,
+            models: {
+                let models = self.db.installed()?;
+                self.log(format!(
+                    "Snapshot models: {} installed, model_dir={}",
+                    models.len(),
+                    self.model_directory()?.display()
+                ));
+                for m in &models {
+                    self.log(format!(
+                        "  {} available_on_disk={} path={}",
+                        m.id, m.available_on_disk, m.path.display()
+                    ));
+                }
+                models
+            },
             downloads: self
                 .downloads
                 .lock()
