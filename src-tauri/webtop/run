@@ -1,0 +1,5 @@
+#!/usr/bin/with-contenv sh
+set -eu
+export HOME=/config DISPLAY=:1 XAUTHORITY=/config/.XDG/Xauthority
+exec s6-setuidgid abc /usr/bin/python3 -I -m uvicorn pilot_api:app \
+    --app-dir /opt/parallax --host 0.0.0.0 --port 8000 --no-access-log

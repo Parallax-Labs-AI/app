@@ -293,6 +293,12 @@ pub async fn download_mmproj(
         .find(|m| m.id == model_id)
         .context("Model not found in catalog.")?;
     let mmproj = model.mmproj.as_ref().context("Model has no mmproj")?;
+    // Families sharing a projector also share its partial download and destination.
+    static PROJECTOR: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = tokio::select! {
+        guard = PROJECTOR.lock() => guard,
+        _ = cancel.cancelled() => bail!("Projector download cancelled."),
+    };
     fs::create_dir_all(directory)?;
     let revision = mmproj.revision.as_ref()
         .or(model.revision.as_ref())
@@ -301,7 +307,7 @@ pub async fn download_mmproj(
     let part = directory.join(format!("{}.part", mmproj.file));
     let url = format!(
         "https://huggingface.co/{}/resolve/{}/{}",
-        model.repo, revision, mmproj.file
+        model.projector_repo.as_deref().unwrap_or(&model.repo), revision, mmproj.file
     );
 
     // Check if already downloaded and verified

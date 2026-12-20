@@ -21,6 +21,7 @@ const TABS: { id: SettingsTab; label: string; icon: typeof Settings2 }[] = [
 ]
 
 interface Props {
+  initialTab?: SettingsTab
   snapshot: Snapshot
   updatePanel: ReactNode
   save: (settings: Settings) => Promise<boolean>
@@ -45,8 +46,8 @@ function SettingsRow({ label, detail, children }: { label: string; detail?: stri
   return <div className="setting-row"><div><strong>{label}</strong>{detail && <p>{detail}</p>}</div><div className="setting-control">{children}</div></div>
 }
 
-export function SettingsPage({ snapshot, updatePanel, save, chooseStorage, exportHistory, eraseHistory, clearAgentPermissions, models, saveSquadron, saveContext, measureContext, repair, retry, busy, conversation, saveConversationPrompt, runtimeUpdateAvailable, onUpdateComplete }: Props) {
-  const [tab, setTab] = useState<SettingsTab>('general')
+export function SettingsPage({ initialTab, snapshot, updatePanel, save, chooseStorage, exportHistory, eraseHistory, clearAgentPermissions, models, saveSquadron, saveContext, measureContext, repair, retry, busy, conversation, saveConversationPrompt, runtimeUpdateAvailable, onUpdateComplete }: Props) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'general')
   const [settings, setSettings] = useState(snapshot.settings)
   const [accentHex, setAccentHex] = useState(snapshot.settings.customAccent)
   const validAccent = /^#[0-9a-f]{6}$/i.test(accentHex)

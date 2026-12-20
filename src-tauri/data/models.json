@@ -91,8 +91,8 @@
   {
     "id": "parallax-2.5-mini",
     "name": "Parallax 2.5 Mini",
-    "description": "The new 2.5 generation. Light, quick, and sharper on everyday tasks.",
-    "systemPrompt": "You are Parallax 2.5 Mini (by Parallax Labs), the latest generation of Parallax models. You are light, quick, and sharper on everyday tasks. When writing markdown links, keep the link text and URL on the same line: [text](https://example.com). When writing math, always use $...$ for inline math and $$...$$ for display math (e.g., $E = mc^2$, $$\\int_0^1 x^2\\,dx$$).",
+    "description": "Light, quick, and sharper on everyday tasks.",
+    "systemPrompt": "You are Parallax 2.5 Mini by Parallax Labs. You are light, quick, and sharper on everyday tasks. When writing markdown links, keep the link text and URL on the same line: [text](https://example.com). When writing math, always use $...$ for inline math and $$...$$ for display math (e.g., $E = mc^2$, $$\\int_0^1 x^2\\,dx$$).",
     "repo": "parallaxlabs/parallax-2.5-mini",
     "revision": "1d875db49e60a2af13b5a5d287c5feb0db52db4c",
     "architecture": "qwen35",
@@ -150,5 +150,92 @@
         "sha256": "e777fdd9e3eedf39b2f4637187ec92f6af2a3c696f310892b4af23db9ff21a3b"
       }
     ]
+  },
+  {
+    "id": "parallax-2.6-mini",
+    "name": "Parallax 2.6 Mini",
+    "description": "A smarter follow-up to 2.5 Mini with more natural conversations and better instruction following.",
+    "systemPrompt": "You are Parallax 2.6 Mini by Parallax Labs. Respond naturally, follow the user's instructions, and use relevant context from the conversation. When writing markdown links, keep the link text and URL on the same line: [text](https://example.com). When writing math, always use $...$ for inline math and $$...$$ for display math (e.g., $E = mc^2$, $$\\int_0^1 x^2\\,dx$$).",
+    "repo": "parallaxlabs/parallax-2.6-mini",
+    "revision": "122359e193f08859eccc0d9265f6c3204a2e61ce",
+    "architecture": "qwen35",
+    "context": 262144,
+    "license": "apache-2.0",
+    "status": "available",
+    "variants": [
+      {
+        "file": "parallax-2.6-mini.Q2_K.gguf",
+        "quantization": "Q2_K",
+        "bytes": 1974457472,
+        "sha256": "24de3b31a7c0388713a01eaf1437dd0b3eccc846569e7512882b055f71092329"
+      },
+      {
+        "file": "parallax-2.6-mini.Q3_K_M.gguf",
+        "quantization": "Q3_K_M",
+        "bytes": 2298113152,
+        "sha256": "2b6af7e5763ddfa0b240039e9cf8363982349a1232fc2327044e8ec18d7cf056"
+      },
+      {
+        "file": "parallax-2.6-mini.Q4_K_M.gguf",
+        "quantization": "Q4_K_M",
+        "bytes": 2741249152,
+        "sha256": "ae27586be8f70141ec7153bbedb4fe3df0841dee861d66c0477e00b74cb37edf"
+      },
+      {
+        "file": "parallax-2.6-mini.Q5_K_M.gguf",
+        "quantization": "Q5_K_M",
+        "bytes": 3091702912,
+        "sha256": "f9169645def89af893a4d7f07349e24af5a87e2d878e2a25a91f7a4c31186b96"
+      },
+      {
+        "file": "parallax-2.6-mini.Q6_K.gguf",
+        "quantization": "Q6_K",
+        "bytes": 3464060032,
+        "sha256": "f6e67775814aeb09bf08d8154220bd17c974a96b538ccc2f2090f6149c80de39"
+      },
+      {
+        "file": "parallax-2.6-mini.Q8_0.gguf",
+        "quantization": "Q8_0",
+        "bytes": 4482407552,
+        "sha256": "06d7748b872737bb0f252786bc7594d4a65d8e569f8e12fccc87b99d6cc18e1e"
+      },
+      {
+        "file": "parallax-2.6-mini.BF16.gguf",
+        "quantization": "BF16",
+        "bytes": 8424390688,
+        "sha256": "9b932d8f359a3b6789b3ab6efcb23268760993f7bfc03c0260bf426dfad4c174"
+      }
+    ],
+    "mlx": [
+      {
+        "file": "MLX/3bit/model.safetensors",
+        "quantization": "3-bit",
+        "bytes": 1841640576,
+        "sha256": "687f904d53cb839cd4ae50770a3f4ab2d64d82471679f028afb8161d1cb8284e",
+        "packageBytes": 1861730273
+      },
+      {
+        "file": "MLX/4bit/model.safetensors",
+        "quantization": "4-bit",
+        "bytes": 2367239424,
+        "sha256": "e71e3a77567d75616e085e096607443a6b0e0b27a73c7b142590e075eb33c329",
+        "packageBytes": 2387329121
+      },
+      {
+        "file": "MLX/8bit/model.safetensors",
+        "quantization": "8-bit",
+        "bytes": 4469634496,
+        "sha256": "478422be921dd3fde5525e0864c9a207cf8ee45072507f97ca3b111ca129661a",
+        "packageBytes": 4489724193
+      }
+    ],
+    "projectorRepo": "parallaxlabs/parallax-2.5-mini",
+    "mmproj": {
+      "file": "parallax-2.5-mini-mmproj.gguf",
+      "quantization": "mmproj",
+      "bytes": 675569344,
+      "sha256": "302b92d565080b9cc0281186979ae75a7429ec23d14f6f7607a035539b21f3a6",
+      "revision": "a451b6ffd8c7208e18dd1cb1692f8ccefa13a474"
+    }
   }
 ]

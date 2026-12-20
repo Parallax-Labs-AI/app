@@ -11,6 +11,7 @@ mod memory;
 #[allow(dead_code)]
 mod memories;
 mod models;
+mod pilot;
 #[allow(dead_code)]
 mod piper;
 mod runtime;
@@ -362,6 +363,7 @@ fn main() {
             app.log("Parallax App started.");
             let preferences = app.db.settings()?;
             handle.manage(app.clone());
+            handle.manage(pilot::Fleet::default());
             if preferences.web_search {
                 let search_app = app.clone();
                 tauri::async_runtime::spawn(async move {
@@ -378,6 +380,12 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            pilot::pilot_prepare,
+            pilot::pilot_start,
+            pilot::pilot_stop,
+            pilot::pilot_delete,
+            pilot::pilot_pause,
+            pilot::pilot_step,
             open_chat_link,
             app_versions,
             check_app_update,
@@ -427,6 +435,9 @@ fn main() {
         ) {
             if let Some(app) = handle.try_state::<Arc<App>>() {
                 app.shutdown();
+            }
+            if let Some(fleet) = handle.try_state::<pilot::Fleet>() {
+                fleet.shutdown();
             }
         }
     });

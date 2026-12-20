@@ -70,6 +70,8 @@ export interface CatalogModel {
   systemPrompt?: string
   mmproj?: Variant
   variants: Variant[]
+  mlx?: (Variant & { packageBytes: number })[]
+  revision?: string
 }
 export interface Progress {
   phase: string
@@ -144,7 +146,7 @@ export interface Thread { conversation: Conversation; messages: Message[]; proje
 export type Turn = { type: 'send'; content: string; images?: string[] } | { type: 'edit'; message: number; content: string } | { type: 'regenerate' }
 export type SearchStatus = 'searching' | 'done' | 'failed'
 export type ChatEvent = { type: 'started'; message: number } | { type: 'delta' | 'reasoning'; text: string } | { type: 'search_status'; status: SearchStatus } | { type: 'tool_notice'; text: string } | { type: 'squadron_activity'; index: number; workers: SquadronWorker[] } | { type: 'agent_approval'; request: AgentApproval }
-export type Page = 'chat' | 'settings' | 'setup'
+export type Page = 'chat' | 'settings' | 'setup' | 'pilot'
 export type Action = (name: string, args?: Record<string, unknown>) => Promise<boolean>
 
 export const variantId = (model: CatalogModel, variant: Variant) =>

@@ -21,8 +21,20 @@ pub struct CatalogModel {
     pub system_prompt: Option<String>,
     #[serde(default)]
     pub mmproj: Option<Variant>,
+    #[serde(default, rename = "projectorRepo")]
+    pub projector_repo: Option<String>,
+    #[serde(default)]
+    pub mlx: Vec<MlxPackage>,
     #[serde(default)]
     pub variants: Vec<Variant>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct MlxPackage {
+    #[serde(flatten)]
+    pub weights: Variant,
+    #[serde(rename = "packageBytes")]
+    pub package_bytes: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -127,6 +139,23 @@ pub fn resolve(id: &str) -> Result<(&'static CatalogModel, &'static Variant)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mini_26_shares_projector_and_keeps_mlx_out_of_gguf_downloads() {
+        let old = catalog().iter().find(|m| m.id == "parallax-2.5-mini").unwrap();
+        let new = catalog().iter().find(|m| m.id == "parallax-2.6-mini").unwrap();
+        assert_eq!(new.projector_repo.as_ref(), Some(&old.repo));
+        let projector = new.mmproj.as_ref().unwrap();
+        let shared = old.mmproj.as_ref().unwrap();
+        assert_eq!(projector.file, shared.file);
+        assert_eq!(projector.sha256, shared.sha256);
+        assert_eq!(projector.bytes, shared.bytes);
+        assert_eq!(new.variants.len(), 7);
+        assert_eq!(new.mlx.len(), 3);
+        for package in &new.mlx {
+            assert!(package.package_bytes > package.weights.bytes);
+            assert!(resolve(&variant_id(new, &package.weights)).is_err());
+        }
+    }
     #[test]
     fn catalog_entries_are_hashed_pinpointed_ggufs() {
         for model in catalog() {

@@ -14,24 +14,27 @@ export interface ModelSettingsProps {
   configureModel: (model: Model) => void
   busy: boolean
   setup?: boolean
+  initialFamily?: string
 }
 
 export function ModelSettings(props: ModelSettingsProps) {
   const { snapshot, catalog, importModel, setup } = props
-  const [expanded, setExpanded] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<string | null>(props.initialFamily ?? null)
   const visionModels = catalog.filter(model => model.mmproj)
   return <>
     <section className="settings-group model-settings" id={setup ? undefined : 'model-settings'}>
       {!setup && <h2><Box size={19} /> Models</h2>}
-      {catalog.map(model => <div className="model-family" key={model.id}>
+      {catalog.toSorted((a, b) => Number(b.id === 'parallax-2.6-mini') - Number(a.id === 'parallax-2.6-mini')).map(model => <div className="model-family" key={model.id}>
         <button type="button" className="model-family-trigger" aria-expanded={expanded === model.id}
           onClick={() => setExpanded(expanded === model.id ? null : model.id)}>
           <strong>{model.name}</strong><ChevronDown size={17} />
         </button>
         {expanded === model.id && <div className="family-variants">
+          {!!model.mlx?.length && <p className="settings-note">GGUF · {model.description} Shares the Parallax 2.5 Mini vision projector.</p>}
           {model.status === 'available' ? model.variants.map(variant =>
             <VariantRow key={variant.file} id={variantId(model, variant)} label={variant.quantization} size={variant.bytes} {...props} />
           ) : <p>{model.reason || 'A compatible GGUF is currently unavailable.'}</p>}
+          {!!model.mlx?.length && <MlxFiles model={model} />}
           <ModelSource repo={model.repo} />
         </div>}
       </div>)}
@@ -77,6 +80,20 @@ function VisionSettings({ snapshot, models, action, busy }: { snapshot: Snapshot
       </div>
     })}
   </section>
+}
+
+function MlxFiles({ model }: { model: CatalogModel }) {
+  const [error, setError] = useState('')
+  return <>
+    <p className="settings-note">MLX for Apple silicon · Open a complete package on Hugging Face for use in an MLX runtime.</p>
+    {model.mlx?.map(item => <div className="variant-line" key={item.file}>
+      <div><strong>MLX {item.quantization}</strong><small>{bytes(item.packageBytes)} total · {bytes(item.bytes)} weights</small></div>
+      <button className="button secondary" onClick={() => void openUrl(
+        `https://huggingface.co/${model.repo}/tree/${model.revision}/${item.file.slice(0, item.file.lastIndexOf('/'))}`
+      ).catch(reason => setError(errorText(reason)))}>View files <ArrowUpRight size={14} /></button>
+    </div>)}
+    {error && <ErrorBanner text={error} onDismiss={() => setError('')} />}
+  </>
 }
 
 function ModelSource({ repo }: { repo: string }) {

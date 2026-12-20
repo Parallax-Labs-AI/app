@@ -150,6 +150,15 @@ pub struct App {
 }
 
 impl App {
+    pub fn pilot_endpoint(&self) -> Result<server::Endpoint> {
+        self.server
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|server| server.endpoint.clone())
+            .context("Load a vision model before running Pilot.")
+    }
+
     pub fn open(root: PathBuf, launcher: PathBuf, hardware: Hardware) -> Result<Arc<Self>> {
         fs::create_dir_all(&root)?;
         let lock = OpenOptions::new()

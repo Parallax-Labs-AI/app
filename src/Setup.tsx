@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, Cpu, Download, HardDrive, LoaderCircle, ShieldCheck, Sparkles } from 'lucide-react'
 import { Brand, ErrorBanner, ProgressView } from './ui'
 import { GlowOrb } from './rareui/GlowOrb'
-import { NewIn25 } from './NewIn25'
+import { NewIn26 } from './NewIn26'
 import { ModelSettings, type ModelSettingsProps } from './ModelSettings'
 import { backendName, bytes, variantId } from './types'
 
@@ -76,7 +76,7 @@ export function Setup({ finish, getRuntime, ...library }: ModelSettingsProps & {
         <div className="privacy-line"><ShieldCheck size={15} /> Conversations stay on this device</div>
         {autoError && <ErrorBanner text={autoError} />}
         {snapshot.server.detail && <ErrorBanner text={snapshot.server.detail} />}
-        <NewIn25 />
+        <NewIn26 />
       </div>}
       {showAuto && <section className="setup-body">
         <div className="model-icon large"><Download size={25} /></div>

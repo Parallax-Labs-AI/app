@@ -480,7 +480,7 @@ export function Chat({ mode, project, projectControl, mcpControl, usedContext, s
       ? Math.round((familyDownload.progress.bytes / familyDownload.progress.total) * 100)
       : undefined
 
-    const isNew = model.id === 'parallax-2.5-mini'
+    const isNew = model.id === 'parallax-2.6-mini'
     entries.push({
       id: targetId || model.id,
       familyId: model.id,
@@ -513,12 +513,12 @@ export function Chat({ mode, project, projectControl, mcpControl, usedContext, s
     }
   }
 
-  // Sort: Parallax 2.5 Mini first, then the rest in catalog order.
-  entries.sort((a, b) => {
-    if (a.familyId === 'parallax-2.5-mini') return -1
-    if (b.familyId === 'parallax-2.5-mini') return 1
-    return 0
-  })
+  const familyOrder = ['parallax-2.6-mini', 'parallax-2.5-mini', 'parallax-2-mini', 'parallax-2']
+  const rank = (id: string) => {
+    const index = familyOrder.indexOf(id)
+    return index < 0 ? familyOrder.length : index
+  }
+  entries.sort((a, b) => rank(a.familyId) - rank(b.familyId))
 
   const serverModelId = snapshot.server.modelId ?? ''
   const activeEntry = serverModelId

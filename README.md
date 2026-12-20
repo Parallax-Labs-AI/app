@@ -12,6 +12,16 @@ Parallax App is a desktop workspace for running Parallax Labs models on your own
 
 Open **Settings → Models** and expand **Parallax 2 Mini** or **Parallax 2** to see quantizations and manage downloads. Use the picker beside Send to switch installed models. Hold Command on macOS or Ctrl on Windows and Linux while hovering over the picker to see quantization. Settings contains the default system prompt and the open conversation's prompt. **Settings** includes appearance, a startup model, inference controls, runtime repair, diagnostics, and conversation export. Press **⌘N** on macOS or **Ctrl+N** on Windows and Linux for a new chat. Press **⌘K** or **Ctrl+K** to search. **Shift+Enter** inserts a line break in the composer.
 
+## Parallax Pilot
+
+On first launch Parallax checks for local Docker, starts the engine and downloads `ghcr.io/linuxserver/webtop:alpine-xfce` if missing. Windows opens the interactive Docker Desktop installer through WinGet when needed. Complete any Docker, WSL 2 or administrator prompts and reopen Parallax after a required restart. On macOS or Debian-based Linux, select **Install Docker** to use Homebrew or apt. Linux needs access to the local Docker socket. Pilot uses the Alpine XFCE desktop from LinuxServer Webtop.
+
+Open **Pilot**, load a vision model and send a goal. Each chat starts its own XFCE desktop on demand. Pilot sends screenshots to the local model and can interact with networked sites inside the desktop. Supervise its actions. Send a follow-up to change direction, or use **Take control** and **Hand back to Pilot**. Switching chats or pages leaves work running. Pilot pauses for help, repeated actions, errors or a lost preview.
+
+The conversation and unfinished goal are stored locally. Each chat keeps its Webtop home directory in a named Docker volume. Stopping the computer or quitting Parallax closes applications. Save open documents in the home directory first. Reopen the chat and choose **Resume** to continue. **Delete Pilot chat** permanently removes that chat and its volume.
+
+Parallax builds its local Webtop image from the bundled files in `src-tauri/webtop`. The s6 supervisor starts FastAPI under the desktop user. The Rust backend uses a separate bearer token per computer for screenshots, clicks, typing, shortcuts, scrolling and opening approved apps. The control port and VNC preview are published on random loopback ports. The preview also handles manual takeover. After updating from an older image, reopen Pilot and start the computer again to use the new service.
+
 ## Text-to-Speech
 
 Click the **speaker icon** beside any AI response to hear it read aloud using Microsoft Edge neural voices (natural sounding). The app uses the `edge-tts-rust` crate to synthesize speech through Microsoft's cloud TTS service. Voices are selected automatically based on your locale. Click the speaker icon again to stop playback. An internet connection is required for TTS.

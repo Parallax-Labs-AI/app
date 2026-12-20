@@ -137,6 +137,8 @@ pub async fn start(
         if let Some(mmproj) = &model.mmproj_path {
             if mmproj.is_file() {
                 helper.arg("--mmproj").arg(mmproj);
+                // Preserve small desktop controls for visual grounding.
+                helper.args(["--image-min-tokens", "1024"]);
             }
         }
         if parallel > 1 {

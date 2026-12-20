@@ -12,7 +12,9 @@ import { ModelPreferencesForm } from './ModelOptions'
 import { SettingsPage } from './SettingsPage'
 import { McpPicker } from './ToolSettings'
 import { ApprovalDialog, ProjectList, ProjectPicker } from './WorkspaceTools'
+import { NewIn26 } from './NewIn26'
 import { Setup } from './Setup'
+import { Pilot } from './Pilot'
 import { Brand, ErrorBanner, IconButton, Modal, ProgressView } from './ui'
 import { errorText, type AgentApproval, type AgentDecision, type ChatMode, type Project, type ProjectConversation, type Action, type CatalogModel, type ChatEvent, type Conversation, type Model, type ModelPreferences, type Page, type Snapshot, type Settings, type Thread, type Turn } from './types'
 
@@ -20,6 +22,12 @@ type Dialog = { type: 'chat'; chat: Conversation } | { type: 'delete_chat'; chat
 
 export function App() {
   const updates = useAppUpdates()
+  const [announceMini, setAnnounceMini] = useState(() => !localStorage.getItem('parallax.intro.26'))
+  const [showMiniFiles, setShowMiniFiles] = useState(false)
+  const dismissMini = () => {
+    localStorage.setItem('parallax.intro.26', '1')
+    setAnnounceMini(false)
+  }
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [catalog, setCatalog] = useState<CatalogModel[]>([])
   const [mode, setMode] = useState<ChatMode>('chat')
@@ -232,7 +240,8 @@ export function App() {
     return () => { current = false }
   }, [page, thread, reply?.chatId, snapshot?.server.phase, snapshot?.server.modelId, snapshot?.activeContext])
 
-  const navigate = (destination: Page) => {
+  const navigate = (destination: Page, miniFiles = false) => {
+    setShowMiniFiles(miniFiles)
     setPage(destination)
     setDrawer(false)
     setSidebarMenu(false)
@@ -477,6 +486,7 @@ export function App() {
           {search && <IconButton title="Clear search" onClick={() => setSearch('')}><X size={14} /></IconButton>}
         </div>
         <nav aria-label="Main navigation">
+          <button className={`nav-link ${page === 'pilot' ? 'active' : ''}`} aria-current={page === 'pilot' ? 'page' : undefined} onClick={() => navigate('pilot')}><Monitor size={18} /> Pilot</button>
           {!snapshot.settings.onboarded && page !== 'setup' && <button className="nav-link" onClick={() => navigate('setup')}><CircleHelp size={18} /> Device setup</button>}
         </nav>
       </div>
@@ -500,6 +510,7 @@ export function App() {
         <div className="header-leading">
           <IconButton className="mobile-menu" title="Open sidebar" onClick={() => setDrawer(true)}><Menu size={21} /></IconButton>
           {page === 'settings' && <span className="header-title">Settings</span>}
+          {page === 'pilot' && <span className="header-title">Parallax Pilot</span>}
         </div>
         {page === 'chat' && <div className="mode-switch" role="group" aria-label="Conversation mode">
           <button type="button" aria-pressed={mode === 'chat'} disabled={busy} onClick={() => switchMode('chat')}><MessageSquare size={15} /> Chat</button>
@@ -525,6 +536,7 @@ export function App() {
         </div>
       </header>}
       {page === 'setup' && <IconButton className="mobile-menu setup-menu" title="Open sidebar" onClick={() => setDrawer(true)}><Menu size={21} /></IconButton>}
+      <Pilot visible={page === 'pilot'} snapshot={snapshot} open={() => navigate('pilot')} models={() => navigate(snapshot.settings.onboarded ? 'settings' : 'setup')} />
       {(error || notice) && <div className="notification">
         {error && <ErrorBanner text={error} onDismiss={() => setError('')} />}
         {notice && <div className="notice" role="status">{notice}<IconButton title="Dismiss notification" onClick={() => setNotice('')}><X size={15} /></IconButton></div>}
@@ -544,9 +556,9 @@ export function App() {
           }}
         >{snapshot.hardware.os === 'windows' ? 'Open in File Explorer' : snapshot.hardware.os === 'macos' ? 'Open in Finder' : 'Open in Files'}</button>}
       </div> : null} snapshot={snapshot} catalog={catalog} action={action} thread={thread} reply={reply} busy={busy} compose={compose} stop={stop} chooseModels={() => navigate('settings')} selectModel={id => void load(id)} toggleSearch={() => void action('save_settings', { settings: { ...snapshot.settings, webSearch: !snapshot.settings.webSearch } })} toggleThinking={(id, enabled) => void action('set_thinking', { id, enabled })} reload={id => void load(id)} />}
-      {page === 'settings' && <div className="page-scroll"><SettingsPage updatePanel={<AppUpdates updates={updates} />} snapshot={snapshot} saveSquadron={saveSquadron} save={settings => action('save_settings', { settings })} chooseStorage={() => void chooseStorage()} exportHistory={() => void exportHistory()}
+      {page === 'settings' && <div className="page-scroll"><SettingsPage initialTab={showMiniFiles ? 'models' : undefined} updatePanel={<AppUpdates updates={updates} />} snapshot={snapshot} saveSquadron={saveSquadron} save={settings => action('save_settings', { settings })} chooseStorage={() => void chooseStorage()} exportHistory={() => void exportHistory()}
         clearAgentPermissions={() => void invoke('clear_agent_permissions').then(() => setNotice('Mechanic approvals cleared.')).catch(failure => setError(errorText(failure)))}
-        eraseHistory={() => setDialog({ type: 'delete_all' })} models={<ModelSettings {...library} />} saveContext={saveModelOptions} measureContext={(id, custom) => measureContext(id, custom, true)} conversation={thread?.conversation} saveConversationPrompt={saveConversationPrompt} repair={() => void prepareRuntime(snapshot.runtime.installed.length > 0)}
+        eraseHistory={() => setDialog({ type: 'delete_all' })} models={<ModelSettings {...library} initialFamily={showMiniFiles ? 'parallax-2.6-mini' : undefined} />} saveContext={saveModelOptions} measureContext={(id, custom) => measureContext(id, custom, true)} conversation={thread?.conversation} saveConversationPrompt={saveConversationPrompt} repair={() => void prepareRuntime(snapshot.runtime.installed.length > 0)}
         retry={() => snapshot.server.modelId && void load(snapshot.server.modelId, true)} busy={busy} runtimeUpdateAvailable={runtimeUpdateAvailable} onUpdateComplete={() => setRuntimeUpdateAvailable(null)} /></div>}
       {page === 'setup' && <Setup {...library} finish={finish} getRuntime={() => prepareRuntime()} load={async id => {
         const ready = await load(id)
@@ -555,6 +567,13 @@ export function App() {
       }} />}
     </main>
 
+    {announceMini && snapshot.settings.onboarded && page === 'chat' && !reply && <Modal title="Introducing Parallax 2.6 Mini" onClose={dismissMini}>
+      <NewIn26 />
+      <div className="modal-actions">
+        <button className="button ghost" onClick={dismissMini}>Later</button>
+        <button className="button primary" onClick={() => { dismissMini(); navigate('settings', true) }}>Explore downloads</button>
+      </div>
+    </Modal>}
     {showAbout && <Modal title="About Parallax App" onClose={() => setShowAbout(false)}><About slots={snapshot.squadronSlots} /></Modal>}
     {selectingProject && <ProjectPicker
       projects={projectChats}
