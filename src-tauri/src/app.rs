@@ -986,7 +986,7 @@ impl App {
                 Transfer {
                     status: DownloadStatus {
                         id: transfer_id.clone(),
-                        progress: Progress::phase("vision", 0, catalog_model.mmproj.as_ref().unwrap().bytes),
+                        progress: Progress::phase("vision", 0, catalog_model.mmproj.as_ref().and_then(|p| p.bytes).unwrap_or(0)),
                         error: None,
                     },
                     control: Some((token.clone(), false)),
@@ -1006,7 +1006,9 @@ impl App {
                 // Update all installed variants of this model family with the mmproj path
                 if let Ok(installed) = app.db.installed() {
                     for mut entry in installed {
-                        if entry.id.starts_with(&model_id) && entry.mmproj_path.is_none() {
+                        if catalog_model.variants.iter().any(|variant| {
+                            catalog::variant_id(catalog_model, variant) == entry.id
+                        }) && entry.mmproj_path.as_ref() != Some(mmproj_path) {
                             entry.mmproj_path = Some(mmproj_path.clone());
                             let _ = app.db.register(&entry);
                         }

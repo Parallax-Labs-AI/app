@@ -249,6 +249,10 @@
     "context": 262144,
     "license": "apache-2.0",
     "status": "available",
+    "mmproj": {
+      "file": "parallax-2.6.BF16-mmproj.gguf",
+      "revision": "main"
+    },
     "variants": [
       {
         "file": "parallax-2.6.Q2_K.gguf",

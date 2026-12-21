@@ -68,7 +68,7 @@ export interface CatalogModel {
   reason: string
   deprecationDate?: string
   systemPrompt?: string
-  mmproj?: Variant
+  mmproj?: { file: string; bytes?: number | null }
   variants: Variant[]
   mlx?: (Variant & { packageBytes: number })[]
   revision?: string

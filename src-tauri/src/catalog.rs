@@ -20,7 +20,7 @@ pub struct CatalogModel {
     #[serde(default, rename = "systemPrompt")]
     pub system_prompt: Option<String>,
     #[serde(default)]
-    pub mmproj: Option<Variant>,
+    pub mmproj: Option<Projector>,
     #[serde(default, rename = "projectorRepo")]
     pub projector_repo: Option<String>,
     #[serde(default)]
@@ -54,6 +54,20 @@ pub struct Variant {
     pub sha256: String,
     #[serde(default)]
     pub revision: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Projector {
+    pub file: String,
+    pub revision: Option<String>,
+    pub bytes: Option<u64>,
+    pub sha256: Option<String>,
+}
+
+impl Projector {
+    pub fn bundled_metadata(&self) -> Option<(u64, &str)> {
+        self.bytes.zip(self.sha256.as_deref())
+    }
 }
 
 pub fn catalog() -> &'static [CatalogModel] {
@@ -143,6 +157,10 @@ mod tests {
     fn full_26_ggufs_resolve_separately_from_mini() {
         let full = catalog().iter().find(|m| m.id == "parallax-2.6").unwrap();
         assert_eq!(full.context, Some(262_144));
+        let projector = full.mmproj.as_ref().unwrap();
+        assert_eq!(projector.file, "parallax-2.6.BF16-mmproj.gguf");
+        assert_eq!(projector.revision.as_deref(), Some("main"));
+        assert!(projector.bundled_metadata().is_none());
         assert_eq!(full.variants.len(), 7);
         for v in &full.variants {
             let (model, file) = resolve(&variant_id(full, v)).unwrap();

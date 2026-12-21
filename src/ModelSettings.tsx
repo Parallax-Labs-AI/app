@@ -30,7 +30,7 @@ export function ModelSettings(props: ModelSettingsProps) {
           <strong>{model.name}</strong><ChevronDown size={17} />
         </button>
         {expanded === model.id && <div className="family-variants">
-          {model.id === featuredModel && <p className="settings-note">{model.description} These GGUF files support text chat.</p>}
+          {model.id === featuredModel && <p className="settings-note">{model.description} Add image support under Vision.</p>}
           {!!model.mlx?.length && <p className="settings-note">GGUF · {model.description} Shares the Parallax 2.5 Mini vision projector.</p>}
           {model.status === 'available' ? model.variants.map(variant =>
             <VariantRow key={variant.file} id={variantId(model, variant)} label={variant.quantization} size={variant.bytes} {...props} />
@@ -52,7 +52,9 @@ function VisionSettings({ snapshot, models, action, busy }: { snapshot: Snapshot
     <h2><Eye size={19} /> Vision</h2>
     <p className="settings-note">Image projection models enable vision capabilities for compatible models.</p>
     {models.map(model => {
-      const installedWithVision = snapshot.models.some(m => m.id.startsWith(model.id) && m.mmprojPath)
+      const ids = new Set(model.variants.map(variant => variantId(model, variant)))
+      const installed = snapshot.models.filter(m => m.availableOnDisk && ids.has(m.id))
+      const installedWithVision = installed.length > 0 && installed.every(m => m.mmprojPath)
       const transferId = `${model.id}::mmproj`
       const transfer = snapshot.downloads.find(d => d.id === transferId)
       const downloading = transfer && !['paused', 'error'].includes(transfer.progress.phase)
@@ -63,16 +65,16 @@ function VisionSettings({ snapshot, models, action, busy }: { snapshot: Snapshot
         <div className="setting-row">
           <div>
             <strong>{model.name}</strong>
-            <p>{model.mmproj ? bytes(model.mmproj.bytes) : ''} · mmproj</p>
+            <p>{model.mmproj?.bytes ? `${bytes(model.mmproj.bytes)} · Vision projector` : 'Vision projector · Reload the model after downloading'}</p>
           </div>
           <div className="setting-control">
             {installedWithVision
               ? <span className="value-pill good"><Check size={13} /> Ready</span>
               : downloading
-                ? <span className="value-pill"><LoaderCircle size={13} className="spin" /> {pct}%</span>
-                : <button type="button" className="button secondary" disabled={busy}
+                ? <span className="value-pill"><LoaderCircle size={13} className="spin" /> {transfer.progress.total > 0 ? `${pct}%` : 'Checking availability…'}</span>
+                : <button type="button" className="button secondary" disabled={busy || (!model.mmproj?.bytes && !installed.length)}
                     onClick={() => void action('download_mmproj', { modelId: model.id })}>
-                    <ArrowDownToLine size={14} /> {transfer?.progress.phase === 'paused' ? 'Resume' : transfer ? 'Retry' : 'Download'}
+                    <ArrowDownToLine size={14} /> {!model.mmproj?.bytes && !installed.length ? 'Install a GGUF first' : transfer?.progress.phase === 'paused' ? 'Resume' : transfer ? 'Retry' : 'Download'}
                   </button>}
           </div>
         </div>

@@ -257,7 +257,12 @@ pub async fn download(
     }
 
     // Download the multimodal projector if the catalog model has one.
-    let mmproj_path = if model.mmproj.is_some() {
+    let has_pinned_projector_metadata = model
+        .mmproj
+        .as_ref()
+        .and_then(catalog::Projector::bundled_metadata)
+        .is_some();
+    let mmproj_path = if has_pinned_projector_metadata {
         Some(download_mmproj(client, directory, &model.id, cancel, report).await?)
     } else {
         None
@@ -305,20 +310,22 @@ pub async fn download_mmproj(
         .context("Missing model revision")?;
     let dest = directory.join(&mmproj.file);
     let part = directory.join(format!("{}.part", mmproj.file));
-    let url = format!(
-        "https://huggingface.co/{}/resolve/{}/{}",
-        model.projector_repo.as_deref().unwrap_or(&model.repo), revision, mmproj.file
-    );
+    let repo = model.projector_repo.as_deref().unwrap_or(&model.repo);
+    let base = format!("https://huggingface.co/{repo}/resolve");
+    let (revision, bytes, sha256) = match mmproj.bundled_metadata() {
+        Some((bytes, sha256)) => (revision.to_owned(), bytes, sha256.to_owned()),
+        None => projector_metadata(&format!("{base}/{revision}/{}", mmproj.file), cancel).await?,
+    };
+    let url = format!("{base}/{revision}/{}", mmproj.file);
 
     // Check if already downloaded and verified
     let verifying = if dest.exists() {
         let path = dest.clone();
         let token = cancel.clone();
-        let expected_bytes = mmproj.bytes;
-        let expected_sha = mmproj.sha256.clone();
+        let expected_sha = sha256.clone();
         tokio::task::spawn_blocking(move || -> Result<bool> {
             Ok(fs::symlink_metadata(&path)?.is_file()
-                && fs::metadata(&path)?.len() == expected_bytes
+                && fs::metadata(&path)?.len() == bytes
                 && transfer::digest(&path, &token)? == expected_sha)
         })
         .await??
@@ -327,13 +334,13 @@ pub async fn download_mmproj(
     };
 
     if !verifying {
-        report(Progress::phase("vision", 0, mmproj.bytes));
+        report(Progress::phase("vision", 0, bytes));
         transfer::fetch(
             client,
             &url,
             &part,
-            mmproj.bytes,
-            &mmproj.sha256,
+            bytes,
+            &sha256,
             cancel,
             &report,
         )
@@ -344,6 +351,69 @@ pub async fn download_mmproj(
         fs::rename(&part, &dest)?;
     }
     Ok(dest)
+}
+
+// Read the Hub's metadata before following any redirect to its file storage.
+async fn projector_metadata(url: &str, cancel: &CancellationToken) -> Result<(String, u64, String)> {
+    let client = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(20))
+        .build()?;
+    let response = tokio::select! {
+        _ = cancel.cancelled() => bail!("Projector download cancelled."),
+        response = client.head(url).send() => response.context("Couldn't reach Hugging Face for vision projector metadata.")?,
+    };
+    let status = response.status();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        bail!("The vision projector is not available on Hugging Face yet. Retry after its upload completes.");
+    }
+    ensure!(
+        status.is_success() || status.is_redirection(),
+        "Hugging Face returned HTTP {status} for the vision projector."
+    );
+    let header = |name| response.headers().get(name).and_then(|value| value.to_str().ok());
+    let revision = header("x-repo-commit")
+        .filter(|value| value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .context("Hugging Face did not provide a valid projector revision.")?;
+    let bytes = header("x-linked-size")
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|&size| size > 0)
+        .context("Hugging Face did not provide the projector's file size.")?;
+    let sha256 = header("x-linked-etag")
+        .map(|value| value.trim_matches('"'))
+        .filter(|value| catalog::sha_is_valid(value))
+        .context("Hugging Face did not provide the projector's SHA-256 checksum.")?;
+    Ok((revision.to_owned(), bytes, sha256.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{io::{BufRead, Write}, net::TcpListener};
+
+    #[tokio::test]
+    async fn projector_resolves_upload_metadata_without_following_redirect() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/projector.gguf", listener.local_addr().unwrap());
+        let revision = "a".repeat(40);
+        let checksum = "b".repeat(64);
+        let response = format!(
+            "HTTP/1.1 302 Found\r\nLocation: /unexpected\r\nContent-Length: 0\r\nX-Repo-Commit: {revision}\r\nX-Linked-Size: 1234\r\nX-Linked-ETag: \"{checksum}\"\r\n\r\n"
+        );
+        std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            for line in BufReader::new(&socket).lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            socket.write_all(response.as_bytes()).unwrap();
+        });
+        assert_eq!(
+            projector_metadata(&url, &CancellationToken::new()).await.unwrap(),
+            (revision, 1234, checksum)
+        );
+    }
 }
 
 pub fn import(
