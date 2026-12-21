@@ -140,6 +140,17 @@ pub fn resolve(id: &str) -> Result<(&'static CatalogModel, &'static Variant)> {
 mod tests {
     use super::*;
     #[test]
+    fn full_26_ggufs_resolve_separately_from_mini() {
+        let full = catalog().iter().find(|m| m.id == "parallax-2.6").unwrap();
+        assert_eq!(full.context, Some(262_144));
+        assert_eq!(full.variants.len(), 7);
+        for v in &full.variants {
+            let (model, file) = resolve(&variant_id(full, v)).unwrap();
+            assert_eq!(model.id, "parallax-2.6");
+            assert_eq!(file.file, format!("parallax-2.6.{}.gguf", v.quantization));
+        }
+    }
+    #[test]
     fn mini_26_shares_projector_and_keeps_mlx_out_of_gguf_downloads() {
         let old = catalog().iter().find(|m| m.id == "parallax-2.5-mini").unwrap();
         let new = catalog().iter().find(|m| m.id == "parallax-2.6-mini").unwrap();

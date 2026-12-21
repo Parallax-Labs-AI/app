@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowDownToLine, ArrowUpRight, Box, Check, ChevronDown, Eye, LoaderCircle, Plus, Settings2, Trash2 } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { bytes, errorText, variantId, type Action, type CatalogModel, type Model, type Snapshot } from './types'
+import { bytes, errorText, familyRank, featuredModel, variantId, type Action, type CatalogModel, type Model, type Snapshot } from './types'
 import { ErrorBanner, IconButton, ProgressView } from './ui'
 
 export interface ModelSettingsProps {
@@ -24,12 +24,13 @@ export function ModelSettings(props: ModelSettingsProps) {
   return <>
     <section className="settings-group model-settings" id={setup ? undefined : 'model-settings'}>
       {!setup && <h2><Box size={19} /> Models</h2>}
-      {catalog.toSorted((a, b) => Number(b.id === 'parallax-2.6-mini') - Number(a.id === 'parallax-2.6-mini')).map(model => <div className="model-family" key={model.id}>
+      {catalog.toSorted((a, b) => familyRank(a.id) - familyRank(b.id)).map(model => <div className="model-family" key={model.id}>
         <button type="button" className="model-family-trigger" aria-expanded={expanded === model.id}
           onClick={() => setExpanded(expanded === model.id ? null : model.id)}>
           <strong>{model.name}</strong><ChevronDown size={17} />
         </button>
         {expanded === model.id && <div className="family-variants">
+          {model.id === featuredModel && <p className="settings-note">{model.description} These GGUF files support text chat.</p>}
           {!!model.mlx?.length && <p className="settings-note">GGUF · {model.description} Shares the Parallax 2.5 Mini vision projector.</p>}
           {model.status === 'available' ? model.variants.map(variant =>
             <VariantRow key={variant.file} id={variantId(model, variant)} label={variant.quantization} size={variant.bytes} {...props} />

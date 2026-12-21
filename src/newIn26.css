@@ -1,38 +1,53 @@
-.mini26 { width: min(100%, 510px); text-align: left; }
-.mini26-sky {
+.release26 { width: min(100%, 510px); text-align: left; }
+.release26-sky {
   position: relative; isolation: isolate; overflow: hidden; border-radius: 14px;
-  display: grid; place-items: center; height: clamp(140px, 27vh, 215px);
-  background: radial-gradient(ellipse at 85% 110%, #14bb96, transparent 58%),
-    radial-gradient(ellipse at 16% 92%, #2756e5, transparent 62%), #040e29;
+  display: grid; place-items: center; height: clamp(164px, 28vh, 224px);
+  background: radial-gradient(ellipse at 48% 100%, #3777f7, transparent 67%),
+    radial-gradient(ellipse at 94% 94%, #0fb0a9, transparent 50%),
+    radial-gradient(ellipse at 0 90%, #5947ca, transparent 60%), #040c24;
 }
-.mini26-sky > svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; fill: white; }
-.mini26-rings { stroke: #bcfaff44; stroke-width: .8; fill: none; }
-.mini26-comet { stroke: #defff9; stroke-dasharray: 4 96; stroke-linecap: round; stroke-width: 2; filter: drop-shadow(0 0 4px #52ffff); }
-.mini26-number { display: flex; position: relative; font-size: clamp(78px, 14vh, 118px); line-height: 1; letter-spacing: -.08em; font-weight: 800; }
-.mini26-number span { padding-right: .08em; margin-right: -.08em; color: transparent; background: linear-gradient(162deg,#fff 30%,#c6fdf6 64%,#7cb5ff); background-clip: text; }
-.mini26-number svg { position: absolute; top: 6%; right: -28px; fill: #b3fff0; color: white; filter: drop-shadow(0 0 9px #49f9ed); }
-.mini26-copy { padding: 18px 2px 0; }
-.mini26-copy h2 { font-size: 23px; letter-spacing: -.045em; margin: 0 0 7px; }
-.modal .mini26-copy h2 { display: none; }
-.mini26 .mini26-copy p { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 0; max-width: none; }
-.setup-welcome .mini26 { margin-top: 10px; padding: 12px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); }
-.setup-welcome .mini26-sky { height: 144px; }
-.setup-welcome .mini26-number { font-size: 82px; }
+.release26-sky svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; fill: white; }
+.release26-trail { stroke: #c6eaff; stroke-width: 1.2; stroke-linecap: round; stroke-dasharray: 19 140; filter: drop-shadow(0 0 4px #63fffb); }
+.release26-flare { filter: drop-shadow(0 0 5px #81f9ff); transform-origin: 350px 37px; }
+.release26-planet {
+  position: absolute; width: 140%; height: 150%; top: 79%; border-radius: 50%;
+  transform: rotate(-4deg); z-index: -1;
+  background: radial-gradient(ellipse at 64% -8%, #4aa6d8, #182969 21%, #060e29 38%);
+  border-top: 2px solid #d7ffff;
+  box-shadow: 0 -2px 6px #cbfffc, 0 -7px 22px #56d4ff, 0 -12px 55px #5086ff;
+}
+.release26-lockup { display: grid; justify-items: center; margin-bottom: 13%; color: #fff; }
+.release26-lockup strong {
+  font-size: clamp(84px, 14vh, 118px); line-height: 1; letter-spacing: -.075em;
+  padding-right: .08em; color: transparent; font-weight: 800;
+  background: linear-gradient(158deg, white 38%, #c0fcf8 65%, #95bcff);
+  background-clip: text; filter: drop-shadow(0 2px 14px #0c255766);
+}
+.release26-lockup span { margin-top: 7px; text-transform: uppercase; font-size: 11px; font-weight: 700; letter-spacing: .21em; }
+.release26-copy { padding: 16px 2px 0; }
+.release26-copy h2 { font-size: 23px; letter-spacing: -.045em; margin: 0 0 7px; }
+.modal .release26-copy h2 { display: none; }
+.release26 .release26-copy p { color: var(--text); font-size: 14px; line-height: 1.55; margin: 0; max-width: none; }
+.release26 .release26-copy p + p { color: var(--muted); margin-top: 8px; font-size: 13px; }
+.setup-welcome .release26 { margin-top: 10px; padding: 12px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); }
+.setup-welcome .release26-sky { height: 164px; }
+.setup-welcome .release26-lockup strong { font-size: 78px; }
 @media (prefers-reduced-motion: no-preference) {
-  .mini26-stars { transform-origin: center; animation: mini26-drift 9s ease-in-out infinite alternate; }
-  .mini26-stars:nth-child(2) { animation-duration: 5s; animation-delay: -3s; }
-  .mini26-stars:nth-child(3) { animation-duration: 7s; animation-delay: -2s; }
-  .mini26-comet { animation: mini26-orbit 5s linear infinite; }
-  .mini26-number span, .mini26-copy { animation: mini26-entry .8s cubic-bezier(.2,.8,.25,1) both; }
-  .mini26-number span:nth-child(2) { animation-delay: .12s; }
-  .mini26-number span:nth-child(3) { animation-delay: .24s; }
-  .mini26-number svg { animation: mini26-spark 2.7s .6s ease-in-out infinite alternate; }
-  .mini26-copy { animation-delay: .4s; }
+  .release26-stars { transform-origin: center; animation: release26-drift 9s ease-in-out infinite alternate; }
+  .release26-stars:nth-child(2) { animation-duration: 5s; animation-delay: -3s; }
+  .release26-stars:nth-child(3) { animation-duration: 7s; animation-delay: -2s; }
+  .release26-trail { animation: release26-shoot 4.5s ease-out infinite; }
+  .release26-flare { animation: release26-pulse 2.6s ease-in-out infinite alternate; }
+  .release26-planet { animation: release26-rise 1.5s cubic-bezier(.16,.8,.25,1) both; }
+  .release26-lockup strong, .release26-lockup span, .release26-copy { animation: release26-entry .8s cubic-bezier(.2,.8,.25,1) both; }
+  .release26-lockup span { animation-delay: .24s; }
+  .release26-copy { animation-delay: .4s; }
 }
 @media (prefers-reduced-motion: reduce) {
   .choice-list li[data-new="true"] { animation: none; }
 }
-@keyframes mini26-drift { from { opacity: .58; } to { transform: scale(1.24) rotate(3deg); opacity: 1; } }
-@keyframes mini26-orbit { to { stroke-dashoffset: -100; } }
-@keyframes mini26-entry { from { opacity: 0; transform: translateY(16px); filter: blur(6px); } }
-@keyframes mini26-spark { from { transform: scale(.6); opacity: .5; } to { transform: rotate(90deg); } }
+@keyframes release26-drift { from { opacity: .58; } to { transform: scale(1.18) rotate(3deg); } }
+@keyframes release26-shoot { from { stroke-dashoffset: 25; } 45%, to { stroke-dashoffset: -120; } }
+@keyframes release26-rise { from { transform: translateY(28%) rotate(2deg); opacity: .1; } }
+@keyframes release26-entry { from { opacity: 0; transform: translateY(12px); filter: blur(6px); } }
+@keyframes release26-pulse { from { transform: scale(.5); opacity: .3; } to { transform: rotate(90deg); } }

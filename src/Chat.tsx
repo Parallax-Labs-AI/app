@@ -11,7 +11,7 @@ import { ContextWheel } from './WorkspaceTools'
 import { Choice } from './Choice'
 import { greetingFor } from './greeting'
 import { splitSearchSources } from './searchSources'
-import { bytes, variantId, type Action, type ChatMode, type CatalogModel, type Message, type Project, type SearchStatus, type SquadronWorker, type Snapshot, type Thread, type Turn } from './types'
+import { bytes, familyRank, featuredModel, variantId, type Action, type ChatMode, type CatalogModel, type Message, type Project, type SearchStatus, type SquadronWorker, type Snapshot, type Thread, type Turn } from './types'
 import { Brand, CopyButton, ErrorBanner, IconButton, ProgressView } from './ui'
 
 // SpeechRecognition types (Web Speech API)
@@ -465,9 +465,11 @@ export function Chat({ mode, project, projectControl, mcpControl, usedContext, s
     const best = fitting[0]
     const tooBig = !best
 
-    // Check if any variant of this family is downloaded.
-    const familyInstalled = snapshot.models.find(m => m.availableOnDisk && m.id.startsWith(`${model.id}-`))
-    const familyDownload = snapshot.downloads.find(d => d.id.startsWith(`${model.id}-`) && !['completed', 'paused'].includes(d.progress.phase))
+    // Mini IDs share a prefix with the full model. Match actual catalog variants.
+    const ids = new Set(model.variants.map(v => variantId(model, v)))
+    const installed = snapshot.models.filter(m => m.availableOnDisk && ids.has(m.id))
+    const familyInstalled = installed.find(m => m.id === snapshot.server.modelId) ?? installed[0]
+    const familyDownload = snapshot.downloads.find(d => ids.has(d.id) && !['completed', 'paused'].includes(d.progress.phase))
 
     // The variant to use: best downloaded one, else the best fitting one.
     const targetVariant = familyInstalled
@@ -480,7 +482,7 @@ export function Chat({ mode, project, projectControl, mcpControl, usedContext, s
       ? Math.round((familyDownload.progress.bytes / familyDownload.progress.total) * 100)
       : undefined
 
-    const isNew = model.id === 'parallax-2.6-mini'
+    const isNew = model.id === featuredModel
     entries.push({
       id: targetId || model.id,
       familyId: model.id,
@@ -513,16 +515,11 @@ export function Chat({ mode, project, projectControl, mcpControl, usedContext, s
     }
   }
 
-  const familyOrder = ['parallax-2.6-mini', 'parallax-2.5-mini', 'parallax-2-mini', 'parallax-2']
-  const rank = (id: string) => {
-    const index = familyOrder.indexOf(id)
-    return index < 0 ? familyOrder.length : index
-  }
-  entries.sort((a, b) => rank(a.familyId) - rank(b.familyId))
+  entries.sort((a, b) => familyRank(a.familyId) - familyRank(b.familyId))
 
   const serverModelId = snapshot.server.modelId ?? ''
   const activeEntry = serverModelId
-    ? entries.find(e => e.downloaded && (e.id === serverModelId || serverModelId.startsWith(`${e.familyId}-`)))
+    ? entries.find(e => e.downloaded && e.id === serverModelId)
     : undefined
   const activeModel = activeEntry?.id ?? ''
 

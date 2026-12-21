@@ -149,6 +149,14 @@ export type ChatEvent = { type: 'started'; message: number } | { type: 'delta' |
 export type Page = 'chat' | 'settings' | 'setup' | 'pilot'
 export type Action = (name: string, args?: Record<string, unknown>) => Promise<boolean>
 
+export const featuredModel = 'parallax-2.6'
+export const modelIntroKey = 'parallax.intro.26.9b'
+const familyOrder = [featuredModel, 'parallax-2.6-mini', 'parallax-2.5-mini', 'parallax-2-mini', 'parallax-2']
+export function familyRank(id: string) {
+  const index = familyOrder.indexOf(id)
+  return index < 0 ? familyOrder.length : index
+}
+
 export const variantId = (model: CatalogModel, variant: Variant) =>
   `${model.id}-${variant.quantization.toLowerCase()}-${variant.sha256.slice(0, 12)}`
 

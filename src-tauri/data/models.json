@@ -237,5 +237,61 @@
       "sha256": "302b92d565080b9cc0281186979ae75a7429ec23d14f6f7607a035539b21f3a6",
       "revision": "a451b6ffd8c7208e18dd1cb1692f8ccefa13a474"
     }
+  },
+  {
+    "id": "parallax-2.6",
+    "name": "Parallax 2.6",
+    "description": "A 9B model for reasoning, coding, math, and everyday conversation.",
+    "systemPrompt": "You are Parallax 2.6, a 9 billion parameter model by Parallax Labs. Respond naturally and follow the user's instructions. When writing markdown links, keep the link text and URL on the same line: [text](https://example.com). When writing math, always use $...$ for inline math and $$...$$ for display math (e.g., $E = mc^2$, $$\\int_0^1 x^2\\,dx$$).",
+    "repo": "parallaxlabs/parallax-2.6",
+    "revision": "46ce3d50c9fb75a81ff415616f7a2cd285e373fb",
+    "architecture": "qwen35",
+    "context": 262144,
+    "license": "apache-2.0",
+    "status": "available",
+    "variants": [
+      {
+        "file": "parallax-2.6.Q2_K.gguf",
+        "quantization": "Q2_K",
+        "bytes": 3921638624,
+        "sha256": "cc8fa41c6881b634f4c77d8662741bd106c96562965df0d753841042845be09c"
+      },
+      {
+        "file": "parallax-2.6.Q3_K_M.gguf",
+        "quantization": "Q3_K_M",
+        "bytes": 4681200864,
+        "sha256": "3bdffe74066953500ade4784611dcaa1ae6b65b0ab3a18799bf24eb05680b9f9"
+      },
+      {
+        "file": "parallax-2.6.Q4_K_M.gguf",
+        "quantization": "Q4_K_M",
+        "bytes": 5681018080,
+        "sha256": "0eb76ebfd72e2c5bc6fb0c1cc180f859de73e8bd61b7e81af5c96e93fec8c88a"
+      },
+      {
+        "file": "parallax-2.6.Q5_K_M.gguf",
+        "quantization": "Q5_K_M",
+        "bytes": 6494713056,
+        "sha256": "ea14ed59182bb76e3b76f4c54dd76f035dd93d910db7870f485d5c4f45e81590"
+      },
+      {
+        "file": "parallax-2.6.Q6_K.gguf",
+        "quantization": "Q6_K",
+        "bytes": 7359263968,
+        "sha256": "3e159b1b2f4dc216d6de09f5b4e55dc848e9b439ae93243cdf4b93040052ac28"
+      },
+      {
+        "file": "parallax-2.6.Q8_0.gguf",
+        "quantization": "Q8_0",
+        "bytes": 9527506144,
+        "sha256": "9f6b8a0706998f6491a32d56a003d5ebe325e387e01c7c1788de65faf483f089"
+      },
+      {
+        "file": "parallax-2.6.BF16.gguf",
+        "quantization": "BF16",
+        "bytes": 17920694368,
+        "sha256": "e346d871d42a1d6b7372c3c4bd8b8e16b2a1f4b14d7dfb5cbc1b0238e024b421"
+      }
+    ]
   }
 ]

@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ArrowRight, ArrowUp, Check, Trash2, CircleHelp, LoaderCircle, Maximize2, Minimize2, Monitor, MousePointer2, Pause, Play, Plus, Power, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type RFB from '@novnc/novnc'
-import { errorText, type Snapshot } from './types'
+import { errorText, modelIntroKey, type Snapshot } from './types'
 import { ErrorBanner, IconButton, Modal } from './ui'
 import './pilot.css'
 
@@ -31,7 +31,7 @@ export function Pilot({ visible, snapshot, open, models }: {
   visible: boolean; snapshot: Snapshot; open: () => void; models: () => void
 }) {
   const [intro, setIntro] = useState(() => !localStorage.getItem('parallax.pilot.intro'))
-  const [deferIntro] = useState(() => snapshot.settings.onboarded && !localStorage.getItem('parallax.intro.26'))
+  const [deferIntro] = useState(() => snapshot.settings.onboarded && !localStorage.getItem(modelIntroKey))
   const [runtime, setRuntime] = useState<'checking' | 'installing' | 'missing' | 'ready' | 'error'>('checking')
   const [error, setError] = useState('')
   const [chats, setChats] = useState<Chat[]>(() => read('chats', [fresh()]))

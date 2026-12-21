@@ -10,7 +10,9 @@ Parallax App is a desktop workspace for running Parallax Labs models on your own
 4. Download the model, then choose **Load model**. Parallax opens chat after the runtime confirms that the model is ready.
 5. To use a file you already have, select **Import GGUF**. Choose a compatible single-file chat GGUF with an embedded template.
 
-Open **Settings → Models** and expand **Parallax 2 Mini** or **Parallax 2** to see quantizations and manage downloads. Use the picker beside Send to switch installed models. Hold Command on macOS or Ctrl on Windows and Linux while hovering over the picker to see quantization. Settings contains the default system prompt and the open conversation's prompt. **Settings** includes appearance, a startup model, inference controls, runtime repair, diagnostics, and conversation export. Press **⌘N** on macOS or **Ctrl+N** on Windows and Linux for a new chat. Press **⌘K** or **Ctrl+K** to search. **Shift+Enter** inserts a line break in the composer.
+Open **Settings → Models** and expand **Parallax 2.6** for the [9B model](https://huggingface.co/parallaxlabs/parallax-2.6/tree/main). Its seven GGUF downloads range from 3.92 GB (Q2_K) to 17.92 GB (BF16). The current 9B GGUFs support text chat. For image input or Pilot, choose **Parallax 2.6 Mini** with its vision projector.
+
+Use the picker beside Send to switch installed models. Hold Command on macOS or Ctrl on Windows and Linux while hovering over the picker to see quantization. Settings contains the default system prompt and the open conversation's prompt. **Settings** includes appearance, a startup model, inference controls, runtime repair, diagnostics, and conversation export. Press **⌘N** on macOS or **Ctrl+N** on Windows and Linux for a new chat. Press **⌘K** or **Ctrl+K** to search. **Shift+Enter** inserts a line break in the composer.
 
 ## Parallax Pilot
 
